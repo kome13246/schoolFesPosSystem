@@ -1,39 +1,37 @@
 package com.it1f26;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.sql.PreparedStatement;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 
 public class DatabaseManager {
 
-    // プロジェクトのフォルダ直下に「pos.db」というデータベースファイルを作る指定
     private static final String DB_URL = "jdbc:sqlite:pos.db";
 
-    /**
-     * データベースに接続するためのメソッド（他のメソッドから何度も使い回す）
-     */
     public static Connection getConnection() throws SQLException {
         return DriverManager.getConnection(DB_URL);
     }
 
     /**
-     * アプリ起動時に1回だけ呼ぶ：テーブル作成と初期データ投入
+     * アプリ起動時に1回だけ呼ぶ：テーブル作成と、初回のみCSVからのデータ投入
      */
     public static void initializeDatabase() {
-        // try (...) の括弧の中に書いたものは、処理が終わると自動で安全に閉じられる（try-with-resources文）
         try (Connection conn = getConnection();
              Statement stmt = conn.createStatement()) {
 
-            // 1. メニュー表
             stmt.execute("""
                 CREATE TABLE IF NOT EXISTS menu (
                     item_id INTEGER PRIMARY KEY,
@@ -43,7 +41,6 @@ public class DatabaseManager {
                 )
             """);
 
-            // 2. 材料表
             stmt.execute("""
                 CREATE TABLE IF NOT EXISTS ingredients (
                     ing_id INTEGER PRIMARY KEY,
@@ -52,7 +49,6 @@ public class DatabaseManager {
                 )
             """);
 
-            // 3. 商品ごとの必要材料（どの商品に、どの材料が、何個必要か）
             stmt.execute("""
                 CREATE TABLE IF NOT EXISTS recipe (
                     item_id INTEGER NOT NULL,
@@ -62,7 +58,6 @@ public class DatabaseManager {
                 )
             """);
 
-            // 4. 所持紙幣・硬貨表
             stmt.execute("""
                 CREATE TABLE IF NOT EXISTS cash_drawer (
                     denomination INTEGER PRIMARY KEY,
@@ -70,7 +65,6 @@ public class DatabaseManager {
                 )
             """);
 
-            // 5. 売上実績ヘッダ表（1回の会計ごとの記録）
             stmt.execute("""
                 CREATE TABLE IF NOT EXISTS sales_header (
                     sale_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -81,7 +75,6 @@ public class DatabaseManager {
                 )
             """);
 
-            // 6. 売上実績明細表（その会計でどの商品を何個買ったか）
             stmt.execute("""
                 CREATE TABLE IF NOT EXISTS sales_detail (
                     detail_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -91,55 +84,119 @@ public class DatabaseManager {
                 )
             """);
 
-            // メニュー表の中身を数えて、0件（初回起動）のときだけ初期データを入れる
+            // 初回起動（メニューが0件）なら、init_dataフォルダのCSVを読み込んで投入する
             ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM menu");
             if (rs.next() && rs.getInt(1) == 0) {
-                insertInitialData(stmt);
-                System.out.println("初回起動：データベースと初期データを作成しました！");
+                resetAndLoadFromCsv();
+                System.out.println("初回起動：init_data のCSVから初期データを作成しました！");
             } else {
                 System.out.println("既存のデータベースを読み込みました。");
             }
 
-        } catch (SQLException e) {
+        } catch (Exception e) {
             e.printStackTrace();
         }
     }
 
     /**
-     * 画面構成案に合わせた初期データ投入（privateなのでこのクラスの中からしか呼ばれない）
+     * 全テーブルのデータを消去し、init_data/ 内の4つのCSVファイルを読み込んで初期化する
      */
-    private static void insertInitialData(Statement stmt) throws SQLException {
-        
-        // メニュー4種（価格と売切フラグ0=販売中）
-        stmt.execute("INSERT INTO menu VALUES (1, 'ノーマル', 300, 0)");
-        stmt.execute("INSERT INTO menu VALUES (2, 'ネギまよ', 350, 0)");
-        stmt.execute("INSERT INTO menu VALUES (3, '明太マヨ', 350, 0)");
-        stmt.execute("INSERT INTO menu VALUES (4, '明太ネギまよ', 400, 0)");
+    public static void resetAndLoadFromCsv() throws SQLException, IOException {
+        // 先にCSVファイルをすべて読み込んでおく（ファイルが無い場合はここでエラーになりDBは消えない）
+        List<String> menuLines = readCsvDataLines("init_data/menu.csv");
+        List<String> ingLines = readCsvDataLines("init_data/ingredients.csv");
+        List<String> recipeLines = readCsvDataLines("init_data/recipe.csv");
+        List<String> cashLines = readCsvDataLines("init_data/cash_drawer.csv");
 
-        // 材料4種（在庫数）
-        stmt.execute("INSERT INTO ingredients VALUES (1, '共通ベース(生地・タコ・舟)', 100)");
-        stmt.execute("INSERT INTO ingredients VALUES (2, 'ネギ', 50)");
-        stmt.execute("INSERT INTO ingredients VALUES (3, 'マヨネーズ', 40)");
-        stmt.execute("INSERT INTO ingredients VALUES (4, '明太ソース', 30)");
+        try (Connection conn = getConnection()) {
+            conn.setAutoCommit(false); // トランザクション開始
+            try (Statement stmt = conn.createStatement()) {
 
-        // レシピ（商品ID, 材料ID, 1食あたりの消費量）
-        stmt.execute("INSERT INTO recipe VALUES (1, 1, 1)"); // ノーマル：共通1
-        stmt.execute("INSERT INTO recipe VALUES (2, 1, 1), (2, 2, 1), (2, 3, 1)"); // ネギまよ：共通1, ネギ1, マヨ1
-        stmt.execute("INSERT INTO recipe VALUES (3, 1, 1), (3, 4, 1)"); // 明太マヨ：共通1, 明太1
-        stmt.execute("INSERT INTO recipe VALUES (4, 1, 1), (4, 2, 1), (4, 3, 1), (4, 4, 1)"); // 明太ネギまよ：全部1
+                // 1. 既存データを全削除し、売上IDの連番カウンターもリセットする
+                stmt.execute("DELETE FROM sales_detail");
+                stmt.execute("DELETE FROM sales_header");
+                stmt.execute("DELETE FROM recipe");
+                stmt.execute("DELETE FROM ingredients");
+                stmt.execute("DELETE FROM menu");
+                stmt.execute("DELETE FROM cash_drawer");
+                stmt.execute("DELETE FROM sqlite_sequence");
 
-        // 初期釣銭準備金（金種, 枚数）
-        stmt.execute("INSERT INTO cash_drawer VALUES (10000, 0), (5000, 0), (1000, 3), (500, 5), (100, 12), (50, 9), (10, 30)");
+                // 2. menu.csv の投入 (item_id, name, price)
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO menu (item_id, name, price, is_sold_out) VALUES (?, ?, ?, 0)")) {
+                    for (String line : menuLines) {
+                        String[] cols = line.split(",");
+                        ps.setInt(1, Integer.parseInt(cols[0].trim()));
+                        ps.setString(2, cols[1].trim());
+                        ps.setInt(3, Integer.parseInt(cols[2].trim()));
+                        ps.executeUpdate();
+                    }
+                }
+
+                // 3. ingredients.csv の投入 (ing_id, name, stock)
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO ingredients (ing_id, name, stock) VALUES (?, ?, ?)")) {
+                    for (String line : ingLines) {
+                        String[] cols = line.split(",");
+                        ps.setInt(1, Integer.parseInt(cols[0].trim()));
+                        ps.setString(2, cols[1].trim());
+                        ps.setInt(3, Integer.parseInt(cols[2].trim()));
+                        ps.executeUpdate();
+                    }
+                }
+
+                // 4. recipe.csv の投入 (item_id, ing_id, required_qty)
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO recipe (item_id, ing_id, required_qty) VALUES (?, ?, ?)")) {
+                    for (String line : recipeLines) {
+                        String[] cols = line.split(",");
+                        ps.setInt(1, Integer.parseInt(cols[0].trim()));
+                        ps.setInt(2, Integer.parseInt(cols[1].trim()));
+                        ps.setInt(3, Integer.parseInt(cols[2].trim()));
+                        ps.executeUpdate();
+                    }
+                }
+
+                // 5. cash_drawer.csv の投入 (denomination, count)
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO cash_drawer (denomination, count) VALUES (?, ?)")) {
+                    for (String line : cashLines) {
+                        String[] cols = line.split(",");
+                        ps.setInt(1, Integer.parseInt(cols[0].trim()));
+                        ps.setInt(2, Integer.parseInt(cols[1].trim()));
+                        ps.executeUpdate();
+                    }
+                }
+
+                conn.commit(); // すべて成功したら確定
+            } catch (Exception ex) {
+                conn.rollback(); // 失敗したら元に戻す
+                throw ex;
+            }
+        }
     }
+
     /**
-     * 1枚目の商品カード1枚分のデータをまとめる箱（内部クラス）
+     * CSVファイルを読み込み、1行目（ヘッダ）と空行を除いたデータ行リストを返す補助メソッド
      */
+    private static List<String> readCsvDataLines(String filePath) throws IOException {
+        List<String> allLines = Files.readAllLines(Path.of(filePath), StandardCharsets.UTF_8);
+        List<String> dataLines = new ArrayList<>();
+        for (int i = 1; i < allLines.size(); i++) { // i = 1 から始めることで1行目(見出し)をスキップ
+            String line = allLines.get(i).trim();
+            if (!line.isEmpty()) {
+                dataLines.add(line);
+            }
+        }
+        return dataLines;
+    }
+
     public static class MenuItem {
         public final int itemId;
         public final String name;
         public final int price;
         public final boolean isSoldOut;
-        public final boolean isLowStock; // 材料が1食分未満なら true（「＊材料に注意」表示用）
+        public final boolean isLowStock;
 
         public MenuItem(int itemId, String name, int price, boolean isSoldOut, boolean isLowStock) {
             this.itemId = itemId;
@@ -150,12 +207,8 @@ public class DatabaseManager {
         }
     }
 
-    /**
-     * メニュー一覧と、材料不足警告フラグを取得する
-     */
     public static List<MenuItem> getMenuList() {
         List<MenuItem> list = new ArrayList<>();
-        // menu表とrecipe表・ingredients表を結合し、1つでも在庫 < 必要数 の材料があれば low_stock_count > 0 になるSQL
         String sql = """
             SELECT m.item_id, m.name, m.price, m.is_sold_out,
                    SUM(CASE WHEN i.stock < r.required_qty THEN 1 ELSE 0 END) AS low_stock_count
@@ -185,9 +238,6 @@ public class DatabaseManager {
         return list;
     }
 
-    /**
-     * 所持紙幣・硬貨の枚数を取得する（10000円〜10円）
-     */
     public static Map<Integer, Integer> getCashDrawer() {
         Map<Integer, Integer> map = new LinkedHashMap<>();
         try (Connection conn = getConnection();
@@ -202,9 +252,6 @@ public class DatabaseManager {
         return map;
     }
 
-    /**
-     * 商品を「売り切れ」状態に更新する
-     */
     public static void markSoldOut(int itemId) {
         String sql = "UPDATE menu SET is_sold_out = 1 WHERE item_id = ?";
         try (Connection conn = getConnection();
@@ -216,9 +263,6 @@ public class DatabaseManager {
         }
     }
 
-    /**
-     * これまでの売上合計金額を取得する
-     */
     public static int getTotalSalesAmount() {
         try (Connection conn = getConnection();
              Statement stmt = conn.createStatement();
@@ -230,9 +274,6 @@ public class DatabaseManager {
         return 0;
     }
 
-    /**
-     * これまでの総売上個数を取得する
-     */
     public static int getTotalSoldCount() {
         try (Connection conn = getConnection();
              Statement stmt = conn.createStatement();
@@ -243,24 +284,20 @@ public class DatabaseManager {
         }
         return 0;
     }
-/**
-     * 3枚目の「会計完了」押下時のDB一括更新（トランザクション処理）
-     */
+
     public static void completeSale(
-            Map<Integer, Integer> cartItems,     // item_id -> 購入個数
+            Map<Integer, Integer> cartItems,
             int totalAmount,
             int receivedAmount,
             int changeAmount,
-            Map<Integer, Integer> receivedCash,  // 金種 -> 受取枚数
-            Map<Integer, Integer> returnCash     // 金種 -> 返却枚数
+            Map<Integer, Integer> receivedCash,
+            Map<Integer, Integer> returnCash
     ) throws SQLException {
 
         try (Connection conn = getConnection()) {
-            // オートコミット（1文ごとの自動確定）をオフにして、一括処理を開始する
             conn.setAutoCommit(false);
 
             try {
-                // 1. 売上実績ヘッダ表に登録し、自動採番された sale_id を取得する
                 String now = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
                 int saleId;
                 try (PreparedStatement ps = conn.prepareStatement(
@@ -277,7 +314,6 @@ public class DatabaseManager {
                     saleId = keys.getInt(1);
                 }
 
-                // 2. 売上明細の登録 ＆ レシピに基づく材料在庫の減算
                 for (Map.Entry<Integer, Integer> entry : cartItems.entrySet()) {
                     int itemId = entry.getKey();
                     int qty = entry.getValue();
@@ -291,7 +327,6 @@ public class DatabaseManager {
                         psDetail.executeUpdate();
                     }
 
-                    // レシピ表から必要材料を引いて在庫を減らす
                     try (PreparedStatement psRecipe = conn.prepareStatement(
                             "SELECT ing_id, required_qty FROM recipe WHERE item_id = ?")) {
                         psRecipe.setInt(1, itemId);
@@ -309,7 +344,6 @@ public class DatabaseManager {
                     }
                 }
 
-                // 3. 所持紙幣・硬貨の更新（＋受取枚数 － 返却枚数）
                 for (int denom : new int[]{10000, 5000, 1000, 500, 100, 50, 10}) {
                     int diff = receivedCash.getOrDefault(denom, 0) - returnCash.getOrDefault(denom, 0);
                     if (diff != 0) {
@@ -322,11 +356,9 @@ public class DatabaseManager {
                     }
                 }
 
-                // すべてエラーなく終わったら確定（コミット）
                 conn.commit();
 
             } catch (SQLException ex) {
-                // 途中で1つでも失敗したらすべて元に戻す（ロールバック）
                 conn.rollback();
                 throw ex;
             }

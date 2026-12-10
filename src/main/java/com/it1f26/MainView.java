@@ -93,18 +93,23 @@ public class MainView {
     /**
      * 画面下部エリア（左：所持金種表、右：カート合計＆精算ボタン）を作る
      */
-    private HBox createBottomArea() {
+private HBox createBottomArea() {
         // --- 左側：所持紙幣・硬貨表 ---
         Label drawerTitle = new Label("所持紙幣・硬貨（レジ内残高）");
         drawerTitle.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #333333;");
 
         cashGrid = new GridPane();
-        cashGrid.setHgap(16); // 列の横間隔
-        cashGrid.setVgap(6);  // 行の縦間隔
+        cashGrid.setHgap(16);
+        cashGrid.setVgap(6);
 
         VBox drawerBox = new VBox(8, drawerTitle, cashGrid);
         drawerBox.setPadding(new Insets(12, 16, 12, 16));
         drawerBox.setStyle("-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;");
+
+        // --- 中央寄り：データ初期化ボタン ---
+        Button resetBtn = new Button("CSVから初期化");
+        resetBtn.setStyle("-fx-background-color: #ECEFF1; -fx-text-fill: #455A64; -fx-font-size: 13px; -fx-font-weight: bold; -fx-padding: 8 14 8 14; -fx-border-color: #CFD8DC; -fx-border-radius: 6; -fx-background-radius: 6;");
+        resetBtn.setOnAction(e -> handleResetFromCsv());
 
         // --- 右側：カート合計表示 ＋ 精算に進むボタン ---
         cartTotalLabel = new Label("お会計合計：0円");
@@ -120,10 +125,42 @@ public class MainView {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        HBox bottomContainer = new HBox(16, drawerBox, spacer, actionBox);
+        HBox bottomContainer = new HBox(16, drawerBox, resetBtn, spacer, actionBox);
         bottomContainer.setAlignment(Pos.BOTTOM_CENTER);
         return bottomContainer;
     }
+
+    /**
+     * 「CSVから初期化」ボタン押下時の処理
+     */
+    private void handleResetFromCsv() {
+        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+        confirm.setTitle("データの初期化確認");
+        confirm.setHeaderText("すべての売上・在庫データを消去して、CSVの初期値に戻しますか？");
+        confirm.setContentText("※現在の売上履歴はすべて削除され、init_data フォルダ内のCSV内容で上書きされます。");
+
+        Optional<ButtonType> result = confirm.showAndWait();
+        if (result.isPresent() && result.get() == ButtonType.OK) {
+            try {
+                DatabaseManager.resetAndLoadFromCsv();
+                cart.clear();
+                refreshData();
+
+                Alert done = new Alert(Alert.AlertType.INFORMATION);
+                done.setTitle("初期化完了");
+                done.setHeaderText("CSVからの初期データ読み込みが完了しました！");
+                done.showAndWait();
+            } catch (Exception ex) {
+                ex.printStackTrace();
+                Alert err = new Alert(Alert.AlertType.ERROR);
+                err.setTitle("読み込みエラー");
+                err.setHeaderText("CSVファイルの読み込みに失敗しました");
+                err.setContentText(ex.getMessage());
+                err.showAndWait();
+            }
+        }
+    }    
+    
 
     /**
      * 所持紙幣・硬貨のグリッド表をDBの最新状態で描き直す
