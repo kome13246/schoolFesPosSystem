@@ -1,3 +1,4 @@
 target/
 pos.db
 .vscode/
+gas_url.txt

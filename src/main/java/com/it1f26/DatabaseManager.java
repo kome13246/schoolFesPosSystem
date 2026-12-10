@@ -84,7 +84,6 @@ public class DatabaseManager {
                 )
             """);
 
-            // 初回起動（メニューが0件）なら、init_dataフォルダのCSVを読み込んで投入する
             ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM menu");
             if (rs.next() && rs.getInt(1) == 0) {
                 resetAndLoadFromCsv();
@@ -102,17 +101,15 @@ public class DatabaseManager {
      * 全テーブルのデータを消去し、init_data/ 内の4つのCSVファイルを読み込んで初期化する
      */
     public static void resetAndLoadFromCsv() throws SQLException, IOException {
-        // 先にCSVファイルをすべて読み込んでおく（ファイルが無い場合はここでエラーになりDBは消えない）
         List<String> menuLines = readCsvDataLines("init_data/menu.csv");
         List<String> ingLines = readCsvDataLines("init_data/ingredients.csv");
         List<String> recipeLines = readCsvDataLines("init_data/recipe.csv");
         List<String> cashLines = readCsvDataLines("init_data/cash_drawer.csv");
 
         try (Connection conn = getConnection()) {
-            conn.setAutoCommit(false); // トランザクション開始
+            conn.setAutoCommit(false);
             try (Statement stmt = conn.createStatement()) {
 
-                // 1. 既存データを全削除し、売上IDの連番カウンターもリセットする
                 stmt.execute("DELETE FROM sales_detail");
                 stmt.execute("DELETE FROM sales_header");
                 stmt.execute("DELETE FROM recipe");
@@ -121,7 +118,6 @@ public class DatabaseManager {
                 stmt.execute("DELETE FROM cash_drawer");
                 stmt.execute("DELETE FROM sqlite_sequence");
 
-                // 2. menu.csv の投入 (item_id, name, price)
                 try (PreparedStatement ps = conn.prepareStatement(
                         "INSERT INTO menu (item_id, name, price, is_sold_out) VALUES (?, ?, ?, 0)")) {
                     for (String line : menuLines) {
@@ -133,7 +129,6 @@ public class DatabaseManager {
                     }
                 }
 
-                // 3. ingredients.csv の投入 (ing_id, name, stock)
                 try (PreparedStatement ps = conn.prepareStatement(
                         "INSERT INTO ingredients (ing_id, name, stock) VALUES (?, ?, ?)")) {
                     for (String line : ingLines) {
@@ -145,7 +140,6 @@ public class DatabaseManager {
                     }
                 }
 
-                // 4. recipe.csv の投入 (item_id, ing_id, required_qty)
                 try (PreparedStatement ps = conn.prepareStatement(
                         "INSERT INTO recipe (item_id, ing_id, required_qty) VALUES (?, ?, ?)")) {
                     for (String line : recipeLines) {
@@ -157,7 +151,6 @@ public class DatabaseManager {
                     }
                 }
 
-                // 5. cash_drawer.csv の投入 (denomination, count)
                 try (PreparedStatement ps = conn.prepareStatement(
                         "INSERT INTO cash_drawer (denomination, count) VALUES (?, ?)")) {
                     for (String line : cashLines) {
@@ -168,21 +161,21 @@ public class DatabaseManager {
                     }
                 }
 
-                conn.commit(); // すべて成功したら確定
+                conn.commit();
             } catch (Exception ex) {
-                conn.rollback(); // 失敗したら元に戻す
+                conn.rollback();
                 throw ex;
             }
         }
+
+        // DB初期化が確定した直後にスプレッドシートへも初期化を連動させる
+        SheetSyncService.syncAsync("reset", null, null, 0, getMenuList(), getIngredientStocks());
     }
 
-    /**
-     * CSVファイルを読み込み、1行目（ヘッダ）と空行を除いたデータ行リストを返す補助メソッド
-     */
     private static List<String> readCsvDataLines(String filePath) throws IOException {
         List<String> allLines = Files.readAllLines(Path.of(filePath), StandardCharsets.UTF_8);
         List<String> dataLines = new ArrayList<>();
-        for (int i = 1; i < allLines.size(); i++) { // i = 1 から始めることで1行目(見出し)をスキップ
+        for (int i = 1; i < allLines.size(); i++) {
             String line = allLines.get(i).trim();
             if (!line.isEmpty()) {
                 dataLines.add(line);
@@ -238,6 +231,23 @@ public class DatabaseManager {
         return list;
     }
 
+    /**
+     * スプレッドシート連携用：現在の材料名と残り在庫数を取得する
+     */
+    public static Map<String, Integer> getIngredientStocks() {
+        Map<String, Integer> map = new LinkedHashMap<>();
+        try (Connection conn = getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT name, stock FROM ingredients ORDER BY ing_id")) {
+            while (rs.next()) {
+                map.put(rs.getString("name"), rs.getInt("stock"));
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return map;
+    }
+
     public static Map<Integer, Integer> getCashDrawer() {
         Map<Integer, Integer> map = new LinkedHashMap<>();
         try (Connection conn = getConnection();
@@ -252,12 +262,18 @@ public class DatabaseManager {
         return map;
     }
 
+    /**
+     * 商品を「売り切れ」状態に更新し、スプレッドシートへも連動する
+     */
     public static void markSoldOut(int itemId) {
         String sql = "UPDATE menu SET is_sold_out = 1 WHERE item_id = ?";
         try (Connection conn = getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, itemId);
             ps.executeUpdate();
+
+            // DB更新直後にスプレッドシートへ最新の販売状況を送信
+            SheetSyncService.syncAsync("sold_out", null, null, 0, getMenuList(), getIngredientStocks());
         } catch (SQLException e) {
             e.printStackTrace();
         }
@@ -285,6 +301,9 @@ public class DatabaseManager {
         return 0;
     }
 
+    /**
+     * 3枚目の「会計完了」押下時のDB一括更新 ＋ スプレッドシート自動同期
+     */
     public static void completeSale(
             Map<Integer, Integer> cartItems,
             int totalAmount,
@@ -294,11 +313,14 @@ public class DatabaseManager {
             Map<Integer, Integer> returnCash
     ) throws SQLException {
 
+        String now = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+        // 非同期スレッドで安全に読めるよう、この時点のカート内容をコピーしておく
+        Map<Integer, Integer> cartSnapshot = new LinkedHashMap<>(cartItems);
+
         try (Connection conn = getConnection()) {
             conn.setAutoCommit(false);
 
             try {
-                String now = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
                 int saleId;
                 try (PreparedStatement ps = conn.prepareStatement(
                         "INSERT INTO sales_header (sold_at, total_amount, received_amount, change_amount) VALUES (?, ?, ?, ?)",
@@ -314,7 +336,7 @@ public class DatabaseManager {
                     saleId = keys.getInt(1);
                 }
 
-                for (Map.Entry<Integer, Integer> entry : cartItems.entrySet()) {
+                for (Map.Entry<Integer, Integer> entry : cartSnapshot.entrySet()) {
                     int itemId = entry.getKey();
                     int qty = entry.getValue();
                     if (qty <= 0) continue;
@@ -363,5 +385,8 @@ public class DatabaseManager {
                 throw ex;
             }
         }
+
+        // DB保存が完全に確定した直後に、裏側でスプレッドシートへ送信する
+        SheetSyncService.syncAsync("sale", now, cartSnapshot, totalAmount, getMenuList(), getIngredientStocks());
     }
 }
