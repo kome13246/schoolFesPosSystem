@@ -30,8 +30,7 @@ public class MainView {
     // カートと商品リストのキャッシュ（合計金額計算用）
     private final Map<Integer, Integer> cart = new LinkedHashMap<>();
     private List<DatabaseManager.MenuItem> cachedMenuList;
-    private FlowPane menuContainer;
-
+    private HBox menuContainer;
     // 下部エリアの部品（所持金種グリッド と カート合計ラベル）
     private GridPane cashGrid;
     private Label cartTotalLabel;
@@ -45,8 +44,10 @@ public class MainView {
         root.setTop(createTopArea());
 
         // 2. 中央エリア（商品カード一覧）
-        menuContainer = new FlowPane(16, 16);
-        menuContainer.setPadding(new Insets(20, 0, 20, 0));
+        menuContainer = new HBox(20); // カード間の隙間20px
+        menuContainer.setPadding(new Insets(20));
+        menuContainer.setFillHeight(false);       // ← 1. カードを縦に引き伸ばさない
+        menuContainer.setAlignment(Pos.CENTER);   // ← 2. 縦方向の真ん中に配置する
         root.setCenter(menuContainer);
 
         // 3. 下部エリア（所持紙幣・硬貨表 ＋ 精算に進むボタン）
@@ -238,8 +239,15 @@ private HBox createBottomArea() {
         menuContainer.getChildren().clear();
         cachedMenuList = DatabaseManager.getMenuList();
 
+        /*for (DatabaseManager.MenuItem item : cachedMenuList) {
+            VBox card = createMenuCard(item);
+            menuContainer.getChildren().add(card);
+        }*/
         for (DatabaseManager.MenuItem item : cachedMenuList) {
             VBox card = createMenuCard(item);
+            card.setMaxWidth(Double.MAX_VALUE);
+            //card.setMaxHeight(Double.MAX_VALUE);
+            //HBox.setHgrow(card, Priority.ALWAYS); // 4枚で横幅を均等分けする
             menuContainer.getChildren().add(card);
         }
     }
@@ -256,17 +264,19 @@ private HBox createBottomArea() {
         }
 
         Label nameLabel = new Label(item.name);
-        nameLabel.setStyle("-fx-font-size: 18px; -fx-font-weight: bold;");
+        nameLabel.setStyle("-fx-font-size: 24px; -fx-font-weight: bold;");
+        nameLabel.setMaxWidth(Double.MAX_VALUE);
+        nameLabel.setAlignment(Pos.CENTER);
 
         Label priceLabel = new Label(item.price + "円");
-        priceLabel.setStyle("-fx-font-size: 15px; -fx-text-fill: #555555;");
+        priceLabel.setStyle("-fx-font-size: 20px; -fx-text-fill: #2e2e2e;");
+        priceLabel.setMaxWidth(Double.MAX_VALUE);
+        priceLabel.setAlignment(Pos.TOP_CENTER);
 
-        Label warningLabel = new Label(item.isLowStock && !item.isSoldOut ? "＊材料に注意" : "");
-        warningLabel.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #D32F2F;");
 
         int currentQty = cart.getOrDefault(item.itemId, 0);
         Label qtyLabel = new Label(String.valueOf(currentQty));
-        qtyLabel.setStyle("-fx-font-size: 18px; -fx-font-weight: bold; -fx-min-width: 30; -fx-alignment: center;");
+        qtyLabel.setStyle("-fx-font-size: 40px; -fx-font-weight: bold; -fx-min-width: 30; -fx-alignment: center;");
 
         Button minusBtn = new Button("－");
         minusBtn.setStyle("-fx-font-size: 14px; -fx-min-width: 36; -fx-min-height: 36;");
@@ -287,6 +297,10 @@ private HBox createBottomArea() {
             qtyLabel.setText(String.valueOf(q + 1));
             updateCartTotal(); // カート合計を更新
         });
+
+        Label warningLabel = new Label(item.isLowStock && !item.isSoldOut ? "＊材料に注意" : "");
+        warningLabel.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #D32F2F;");
+
 
         HBox qtyBox = new HBox(12, minusBtn, qtyLabel, plusBtn);
         qtyBox.setAlignment(Pos.CENTER);
