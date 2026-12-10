@@ -150,4 +150,37 @@ public class SheetSyncService {
         if (s == null) return "";
         return s.replace("\\", "\\\\").replace("\"", "\\\"");
     }
+/**
+     * 両替履歴をスプレッドシートへ非同期送信する
+     */
+    public static void syncExchangeAsync(String exchangedAt, String staffName, String detail, int diffAmount) {
+        CompletableFuture.runAsync(() -> {
+            try {
+                String gasUrl = loadGasUrl();
+                if (gasUrl == null || gasUrl.isBlank()) return;
+
+                String jsonBody = "{"
+                        + "\"token\":\"" + SECRET_TOKEN + "\","
+                        + "\"action\":\"exchange\","
+                        + "\"exchange\":{"
+                        + "\"exchangedAt\":\"" + escapeJson(exchangedAt) + "\","
+                        + "\"staffName\":\"" + escapeJson(staffName) + "\","
+                        + "\"detail\":\"" + escapeJson(detail) + "\","
+                        + "\"diffAmount\":" + diffAmount
+                        + "}}";
+
+                HttpRequest request = HttpRequest.newBuilder()
+                        .uri(URI.create(gasUrl))
+                        .timeout(Duration.ofSeconds(15))
+                        .header("Content-Type", "application/json; charset=UTF-8")
+                        .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8))
+                        .build();
+
+                HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+                System.out.println("スプレッドシート同期完了 [exchange]: " + response.body());
+            } catch (Exception e) {
+                System.err.println("両替履歴のスプレッドシート送信失敗: " + e.getMessage());
+            }
+        });
+    }
 }

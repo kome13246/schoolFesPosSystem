@@ -102,10 +102,20 @@ private HBox createBottomArea() {
         drawerBox.setPadding(new Insets(12, 16, 12, 16));
         drawerBox.setStyle("-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;");
 
-        // --- 中央寄り：データ初期化ボタン ---
+        // --- 中央寄り：管理ボタン ＆ CSV初期化ボタン ---
+        Button adminBtn = new Button("管理（在庫・売切・両替）");
+        adminBtn.setStyle("-fx-background-color: #FFF8E1; -fx-text-fill: #E65100; -fx-font-size: 13px; -fx-font-weight: bold; -fx-padding: 8 14 8 14; -fx-border-color: #FFE082; -fx-border-radius: 6; -fx-background-radius: 6;");
+        adminBtn.setOnAction(e -> {
+            AdminDialog dialog = new AdminDialog();
+            dialog.show(() -> refreshData()); // 閉じたら1枚目の表示を最新化
+        });
+
         Button resetBtn = new Button("CSVから初期化");
         resetBtn.setStyle("-fx-background-color: #ECEFF1; -fx-text-fill: #455A64; -fx-font-size: 13px; -fx-font-weight: bold; -fx-padding: 8 14 8 14; -fx-border-color: #CFD8DC; -fx-border-radius: 6; -fx-background-radius: 6;");
         resetBtn.setOnAction(e -> handleResetFromCsv());
+
+        VBox subBtnBox = new VBox(8, adminBtn, resetBtn);
+        subBtnBox.setAlignment(Pos.BOTTOM_LEFT);
 
         // --- 右側：カート合計表示 ＋ 精算に進むボタン ---
         cartTotalLabel = new Label("お会計合計：0円");
@@ -121,11 +131,10 @@ private HBox createBottomArea() {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        HBox bottomContainer = new HBox(16, drawerBox, resetBtn, spacer, actionBox);
+        HBox bottomContainer = new HBox(16, drawerBox, subBtnBox, spacer, actionBox);
         bottomContainer.setAlignment(Pos.BOTTOM_CENTER);
         return bottomContainer;
     }
-
     /**
      * 「CSVから初期化」ボタン押下時の処理
      */
