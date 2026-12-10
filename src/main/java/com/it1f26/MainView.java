@@ -1,0 +1,302 @@
+package com.it1f26;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.Parent;
+import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.Label;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.FlowPane;
+import javafx.scene.layout.GridPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
+
+public class MainView {
+
+    private static final int TARGET_SALES = 30000;
+    private static final int INITIAL_COST = 15000;
+    private static final int AVG_PRICE = 350;
+
+    // 上部エリアのラベル
+    private Label targetRemainLabel;
+    private Label profitRemainLabel;
+    private Label currentProfitLabel;
+    private Label currentSalesLabel;
+
+    // カートと商品リストのキャッシュ（合計金額計算用）
+    private final Map<Integer, Integer> cart = new LinkedHashMap<>();
+    private List<DatabaseManager.MenuItem> cachedMenuList;
+    private FlowPane menuContainer;
+
+    // 下部エリアの部品（所持金種グリッド と カート合計ラベル）
+    private GridPane cashGrid;
+    private Label cartTotalLabel;
+
+    public Parent createView() {
+        BorderPane root = new BorderPane();
+        root.setPadding(new Insets(20));
+        root.setStyle("-fx-background-color: #F4F6F9;");
+
+        // 1. 上部エリア
+        root.setTop(createTopArea());
+
+        // 2. 中央エリア（商品カード一覧）
+        menuContainer = new FlowPane(16, 16);
+        menuContainer.setPadding(new Insets(20, 0, 20, 0));
+        root.setCenter(menuContainer);
+
+        // 3. 下部エリア（所持紙幣・硬貨表 ＋ 精算に進むボタン）
+        root.setBottom(createBottomArea());
+
+        // 起動時に最新データを反映
+        refreshData();
+
+        return root;
+    }
+
+    private HBox createTopArea() {
+        targetRemainLabel = new Label("目標売上まであと：計算中...");
+        targetRemainLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
+
+        profitRemainLabel = new Label("黒字まであと：計算中...");
+        profitRemainLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
+
+        VBox leftBox = new VBox(8, targetRemainLabel, profitRemainLabel);
+        leftBox.setPadding(new Insets(12, 16, 12, 16));
+        leftBox.setStyle("-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;");
+
+        currentProfitLabel = new Label("現在の収支：0円");
+        currentProfitLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
+
+        currentSalesLabel = new Label("現在の売上：0円");
+        currentSalesLabel.setStyle("-fx-font-size: 18px; -fx-font-weight: bold; -fx-text-fill: #1E88E5;");
+
+        VBox rightBox = new VBox(8, currentProfitLabel, currentSalesLabel);
+        rightBox.setAlignment(Pos.CENTER_RIGHT);
+        rightBox.setPadding(new Insets(12, 16, 12, 16));
+        rightBox.setStyle("-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;");
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        return new HBox(16, leftBox, spacer, rightBox);
+    }
+
+    /**
+     * 画面下部エリア（左：所持金種表、右：カート合計＆精算ボタン）を作る
+     */
+    private HBox createBottomArea() {
+        // --- 左側：所持紙幣・硬貨表 ---
+        Label drawerTitle = new Label("所持紙幣・硬貨（レジ内残高）");
+        drawerTitle.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #333333;");
+
+        cashGrid = new GridPane();
+        cashGrid.setHgap(16); // 列の横間隔
+        cashGrid.setVgap(6);  // 行の縦間隔
+
+        VBox drawerBox = new VBox(8, drawerTitle, cashGrid);
+        drawerBox.setPadding(new Insets(12, 16, 12, 16));
+        drawerBox.setStyle("-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;");
+
+        // --- 右側：カート合計表示 ＋ 精算に進むボタン ---
+        cartTotalLabel = new Label("お会計合計：0円");
+        cartTotalLabel.setStyle("-fx-font-size: 20px; -fx-font-weight: bold;");
+
+        Button checkoutBtn = new Button("精算に進む");
+        checkoutBtn.setStyle("-fx-background-color: #1E88E5; -fx-text-fill: white; -fx-font-size: 18px; -fx-font-weight: bold; -fx-padding: 12 28 12 28; -fx-background-radius: 8;");
+        checkoutBtn.setOnAction(e -> handleCheckout());
+
+        VBox actionBox = new VBox(10, cartTotalLabel, checkoutBtn);
+        actionBox.setAlignment(Pos.BOTTOM_RIGHT);
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        HBox bottomContainer = new HBox(16, drawerBox, spacer, actionBox);
+        bottomContainer.setAlignment(Pos.BOTTOM_CENTER);
+        return bottomContainer;
+    }
+
+    /**
+     * 所持紙幣・硬貨のグリッド表をDBの最新状態で描き直す
+     */
+    private void rebuildCashGrid() {
+        cashGrid.getChildren().clear();
+        Map<Integer, Integer> drawer = DatabaseManager.getCashDrawer();
+
+        int col = 0;
+        for (Map.Entry<Integer, Integer> entry : drawer.entrySet()) {
+            int denom = entry.getKey();
+            int count = entry.getValue();
+
+            Label denomLabel = new Label(denom + "円");
+            denomLabel.setStyle("-fx-font-weight: bold; -fx-text-fill: #555555;");
+
+            Label countLabel = new Label(count + "枚");
+            countLabel.setStyle("-fx-font-size: 14px;");
+
+            // 0行目に金種、1行目に枚数を配置する
+            cashGrid.add(denomLabel, col, 0);
+            cashGrid.add(countLabel, col, 1);
+            col++;
+        }
+    }
+
+    /**
+     * カート内の合計金額を再計算してラベルに反映する
+     */
+    private void updateCartTotal() {
+        int total = calculateCartTotal();
+        cartTotalLabel.setText("お会計合計：" + total + "円");
+    }
+
+    private int calculateCartTotal() {
+        if (cachedMenuList == null) return 0;
+        int total = 0;
+        for (DatabaseManager.MenuItem item : cachedMenuList) {
+            int qty = cart.getOrDefault(item.itemId, 0);
+            total += item.price * qty;
+        }
+        return total;
+    }
+
+    /**
+     * 「精算に進む」ボタンが押されたときの処理（次のステップで2枚目ポップアップを開く）
+     */
+    private void handleCheckout() {
+        int total = calculateCartTotal();
+        if (total == 0) {
+            Alert alert = new Alert(Alert.AlertType.WARNING);
+            alert.setTitle("商品未選択");
+            alert.setHeaderText("商品が選択されていません");
+            alert.setContentText("＋ボタンを押して購入する商品を1つ以上選んでください。");
+            alert.showAndWait();
+            return;
+        }
+
+        // 仮の動作確認メッセージ（次のステップでここを「2枚目：受取金額入力ポップアップ」に差し替えます）
+        // 2枚目の精算ポップアップを開く
+        CheckoutDialog dialog = new CheckoutDialog();
+        dialog.show(cart, cachedMenuList, total, () -> {
+            // 決済完了時に実行される処理（カートを空にして1枚目を最新化）
+            cart.clear();
+            refreshData();
+        });
+    }
+
+    private void rebuildMenuCards() {
+        menuContainer.getChildren().clear();
+        cachedMenuList = DatabaseManager.getMenuList();
+
+        for (DatabaseManager.MenuItem item : cachedMenuList) {
+            VBox card = createMenuCard(item);
+            menuContainer.getChildren().add(card);
+        }
+    }
+
+    private VBox createMenuCard(DatabaseManager.MenuItem item) {
+        VBox card = new VBox(10);
+        card.setPrefWidth(220);
+        card.setPadding(new Insets(16));
+
+        if (item.isSoldOut) {
+            card.setStyle("-fx-background-color: #E0E0E0; -fx-background-radius: 10; -fx-border-color: #BDBDBD; -fx-border-radius: 10;");
+        } else {
+            card.setStyle("-fx-background-color: white; -fx-background-radius: 10; -fx-border-color: #DCE1E7; -fx-border-radius: 10;");
+        }
+
+        Label nameLabel = new Label(item.name);
+        nameLabel.setStyle("-fx-font-size: 18px; -fx-font-weight: bold;");
+
+        Label priceLabel = new Label(item.price + "円");
+        priceLabel.setStyle("-fx-font-size: 15px; -fx-text-fill: #555555;");
+
+        Label warningLabel = new Label(item.isLowStock && !item.isSoldOut ? "＊材料に注意" : "");
+        warningLabel.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #D32F2F;");
+
+        int currentQty = cart.getOrDefault(item.itemId, 0);
+        Label qtyLabel = new Label(String.valueOf(currentQty));
+        qtyLabel.setStyle("-fx-font-size: 18px; -fx-font-weight: bold; -fx-min-width: 30; -fx-alignment: center;");
+
+        Button minusBtn = new Button("－");
+        minusBtn.setStyle("-fx-font-size: 14px; -fx-min-width: 36; -fx-min-height: 36;");
+        minusBtn.setOnAction(e -> {
+            int q = cart.getOrDefault(item.itemId, 0);
+            if (q > 0) {
+                cart.put(item.itemId, q - 1);
+                qtyLabel.setText(String.valueOf(q - 1));
+                updateCartTotal(); // カート合計を更新
+            }
+        });
+
+        Button plusBtn = new Button("＋");
+        plusBtn.setStyle("-fx-font-size: 14px; -fx-min-width: 36; -fx-min-height: 36;");
+        plusBtn.setOnAction(e -> {
+            int q = cart.getOrDefault(item.itemId, 0);
+            cart.put(item.itemId, q + 1);
+            qtyLabel.setText(String.valueOf(q + 1));
+            updateCartTotal(); // カート合計を更新
+        });
+
+        HBox qtyBox = new HBox(12, minusBtn, qtyLabel, plusBtn);
+        qtyBox.setAlignment(Pos.CENTER);
+
+        Button soldOutBtn = new Button(item.isSoldOut ? "売切済" : "売切");
+        soldOutBtn.setMaxWidth(Double.MAX_VALUE);
+        soldOutBtn.setStyle("-fx-background-color: #FFEBEE; -fx-text-fill: #C62828; -fx-font-weight: bold;");
+        soldOutBtn.setOnAction(e -> {
+            Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
+            alert.setTitle("売り切れ確認");
+            alert.setHeaderText("「" + item.name + "」を売り切れにしますか？");
+            alert.setContentText("一度売り切れにすると、販売リストから選択できなくなります。");
+
+            Optional<ButtonType> result = alert.showAndWait();
+            if (result.isPresent() && result.get() == ButtonType.OK) {
+                DatabaseManager.markSoldOut(item.itemId);
+                cart.remove(item.itemId);
+                rebuildMenuCards();
+                updateCartTotal();
+            }
+        });
+
+        if (item.isSoldOut) {
+            minusBtn.setDisable(true);
+            plusBtn.setDisable(true);
+            soldOutBtn.setDisable(true);
+        }
+
+        card.getChildren().addAll(nameLabel, priceLabel, warningLabel, qtyBox, soldOutBtn);
+        return card;
+    }
+
+    public void refreshData() {
+        int sales = DatabaseManager.getTotalSalesAmount();
+        int profit = sales - INITIAL_COST;
+
+        int remainToTarget = Math.max(0, TARGET_SALES - sales);
+        int targetCount = (int) Math.ceil((double) remainToTarget / AVG_PRICE);
+
+        int remainToProfit = Math.max(0, INITIAL_COST - sales);
+        int profitCount = (int) Math.ceil((double) remainToProfit / AVG_PRICE);
+
+        targetRemainLabel.setText("目標売上まであと：" + targetCount + "個（残り " + remainToTarget + "円）");
+        profitRemainLabel.setText(remainToProfit == 0
+                ? "黒字達成済み！"
+                : "黒字まであと：" + profitCount + "個（残り " + remainToProfit + "円）");
+
+        currentProfitLabel.setText("現在の収支：" + (profit >= 0 ? "+" : "") + profit + "円");
+        currentSalesLabel.setText("現在の売上：" + sales + "円");
+
+        rebuildMenuCards();
+        rebuildCashGrid();
+        updateCartTotal();
+    }
+}
