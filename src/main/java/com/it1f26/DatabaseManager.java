@@ -88,6 +88,16 @@ public class DatabaseManager {
                 )
             """);
 
+            stmt.execute("""
+                CREATE TABLE IF NOT EXISTS exchange_log (
+                    log_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    exchanged_at TEXT NOT NULL,
+                    staff_name TEXT NOT NULL,
+                    detail TEXT NOT NULL,
+                    diff_amount INTEGER NOT NULL
+                )
+            """);
+
             ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM menu");
             if (rs.next() && rs.getInt(1) == 0) {
                 resetAndLoadFromCsv();
@@ -141,6 +151,7 @@ public class DatabaseManager {
                 stmt.execute("DELETE FROM cash_drawer");
                 stmt.execute("DELETE FROM config");
                 stmt.execute("DELETE FROM sqlite_sequence");
+                stmt.execute("DELETE FROM exchange_log");
 
                 try (PreparedStatement ps = conn.prepareStatement(
                         "INSERT INTO menu (item_id, name, price, is_sold_out) VALUES (?, ?, ?, 0)")) {
@@ -427,5 +438,162 @@ public class DatabaseManager {
         }
 
         SheetSyncService.syncAsync("sale", now, cartSnapshot, totalAmount, getMenuList(), getIngredientStocks());
+    }
+    /**
+     * 管理画面用：材料データ1件分を表すクラス
+     */
+    public static class IngredientItem {
+        public final int ingId;
+        public final String name;
+        public final int stock;
+
+        public IngredientItem(int ingId, String name, int stock) {
+            this.ingId = ingId;
+            this.name = name;
+            this.stock = stock;
+        }
+    }
+
+    /**
+     * 管理画面用：ID・名前・在庫数の材料一覧を取得する
+     */
+    public static List<IngredientItem> getIngredientList() {
+        List<IngredientItem> list = new ArrayList<>();
+        try (Connection conn = getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT ing_id, name, stock FROM ingredients ORDER BY ing_id")) {
+            while (rs.next()) {
+                list.add(new IngredientItem(
+                    rs.getInt("ing_id"),
+                    rs.getString("name"),
+                    rs.getInt("stock")
+                ));
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return list;
+    }
+
+    /**
+     * 材料の在庫数を増減し、スプレッドシートへも連動する
+     */
+    public static void addIngredientStock(int ingId, int delta) {
+        String sql = "UPDATE ingredients SET stock = MAX(0, stock + ?) WHERE ing_id = ?";
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, delta);
+            ps.setInt(2, ingId);
+            ps.executeUpdate();
+
+            SheetSyncService.syncAsync("admin_update", null, null, 0, getMenuList(), getIngredientStocks());
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+    }
+
+    /**
+     * 商品の「売り切れ」状態を解除し、スプレッドシートへも連動する
+     */
+    public static void cancelSoldOut(int itemId) {
+        String sql = "UPDATE menu SET is_sold_out = 0 WHERE item_id = ?";
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, itemId);
+            ps.executeUpdate();
+
+            SheetSyncService.syncAsync("admin_update", null, null, 0, getMenuList(), getIngredientStocks());
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+    }
+
+    /**
+     * レジ内現金の枚数を一括更新する（両替・枚数修正用）
+     */
+/**
+     * レジ内現金の枚数を更新し、担当者名と変更差分を exchange_log に記録する
+     */
+    public static void updateCashDrawer(Map<Integer, Integer> newDrawer, String staffName) throws SQLException {
+        Map<Integer, Integer> oldDrawer = getCashDrawer();
+
+        // 変更があった金種だけを「1000円: 3→2枚」の形式で文字列化する
+        List<String> changes = new ArrayList<>();
+        int oldTotal = 0;
+        int newTotal = 0;
+
+        for (int denom : new int[]{10000, 5000, 1000, 500, 100, 50, 10}) {
+            int oldCount = oldDrawer.getOrDefault(denom, 0);
+            int newCount = Math.max(0, newDrawer.getOrDefault(denom, 0));
+            oldTotal += denom * oldCount;
+            newTotal += denom * newCount;
+
+            if (oldCount != newCount) {
+                changes.add(denom + "円: " + oldCount + "→" + newCount + "枚");
+            }
+        }
+
+        if (changes.isEmpty()) {
+            throw new SQLException("枚数が1枚も変更されていません。");
+        }
+
+        String detailText = String.join(", ", changes);
+        int diffAmount = newTotal - oldTotal;
+        String now = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+
+        try (Connection conn = getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                // 1. cash_drawer の枚数を更新
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "UPDATE cash_drawer SET count = ? WHERE denomination = ?")) {
+                    for (Map.Entry<Integer, Integer> entry : newDrawer.entrySet()) {
+                        ps.setInt(1, Math.max(0, entry.getValue()));
+                        ps.setInt(2, entry.getKey());
+                        ps.executeUpdate();
+                    }
+                }
+
+                // 2. exchange_log に担当者・変更内容を記録
+                try (PreparedStatement psLog = conn.prepareStatement(
+                        "INSERT INTO exchange_log (exchanged_at, staff_name, detail, diff_amount) VALUES (?, ?, ?, ?)")) {
+                    psLog.setString(1, now);
+                    psLog.setString(2, staffName);
+                    psLog.setString(3, detailText);
+                    psLog.setInt(4, diffAmount);
+                    psLog.executeUpdate();
+                }
+
+                conn.commit();
+            } catch (SQLException ex) {
+                conn.rollback();
+                throw ex;
+            }
+        }
+
+        // 3. スプレッドシートにも両替記録を送信
+        SheetSyncService.syncExchangeAsync(now, staffName, detailText, diffAmount);
+    }
+
+    /**
+     * 直近の両替履歴を新しい順で取得する（最大20件）
+     */
+    public static List<String> getExchangeLogs() {
+        List<String> logs = new ArrayList<>();
+        String sql = "SELECT exchanged_at, staff_name, detail, diff_amount FROM exchange_log ORDER BY log_id DESC LIMIT 20";
+        try (Connection conn = getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                int diff = rs.getInt("diff_amount");
+                String diffStr = (diff > 0 ? "+" : "") + diff + "円";
+                logs.add("[" + rs.getString("exchanged_at") + "] "
+                        + rs.getString("staff_name") + " ： "
+                        + rs.getString("detail") + "（差額: " + diffStr + "）");
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return logs;
     }
 }
