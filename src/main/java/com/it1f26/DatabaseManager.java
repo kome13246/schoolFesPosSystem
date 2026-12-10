@@ -25,9 +25,6 @@ public class DatabaseManager {
         return DriverManager.getConnection(DB_URL);
     }
 
-    /**
-     * アプリ起動時に1回だけ呼ぶ：テーブル作成と、初回のみCSVからのデータ投入
-     */
     public static void initializeDatabase() {
         try (Connection conn = getConnection();
              Statement stmt = conn.createStatement()) {
@@ -66,6 +63,13 @@ public class DatabaseManager {
             """);
 
             stmt.execute("""
+                CREATE TABLE IF NOT EXISTS config (
+                    config_key TEXT PRIMARY KEY,
+                    config_value INTEGER NOT NULL
+                )
+            """);
+
+            stmt.execute("""
                 CREATE TABLE IF NOT EXISTS sales_header (
                     sale_id INTEGER PRIMARY KEY AUTOINCREMENT,
                     sold_at TEXT NOT NULL,
@@ -89,6 +93,11 @@ public class DatabaseManager {
                 resetAndLoadFromCsv();
                 System.out.println("初回起動：init_data のCSVから初期データを作成しました！");
             } else {
+                // 既存DBにconfigテーブルが空の場合だけconfig.csvを補填する
+                ResultSet rsConf = stmt.executeQuery("SELECT COUNT(*) FROM config");
+                if (rsConf.next() && rsConf.getInt(1) == 0) {
+                    loadConfigOnly(conn);
+                }
                 System.out.println("既存のデータベースを読み込みました。");
             }
 
@@ -97,14 +106,28 @@ public class DatabaseManager {
         }
     }
 
+    private static void loadConfigOnly(Connection conn) throws IOException, SQLException {
+        List<String> configLines = readCsvDataLines("init_data/config.csv");
+        try (PreparedStatement ps = conn.prepareStatement(
+                "INSERT INTO config (config_key, config_value) VALUES (?, ?)")) {
+            for (String line : configLines) {
+                String[] cols = line.split(",");
+                ps.setString(1, cols[0].trim());
+                ps.setInt(2, Integer.parseInt(cols[1].trim()));
+                ps.executeUpdate();
+            }
+        }
+    }
+
     /**
-     * 全テーブルのデータを消去し、init_data/ 内の4つのCSVファイルを読み込んで初期化する
+     * 全テーブルのデータを消去し、init_data/ 内の5つのCSVファイルを読み込んで初期化する
      */
     public static void resetAndLoadFromCsv() throws SQLException, IOException {
         List<String> menuLines = readCsvDataLines("init_data/menu.csv");
         List<String> ingLines = readCsvDataLines("init_data/ingredients.csv");
         List<String> recipeLines = readCsvDataLines("init_data/recipe.csv");
         List<String> cashLines = readCsvDataLines("init_data/cash_drawer.csv");
+        List<String> configLines = readCsvDataLines("init_data/config.csv");
 
         try (Connection conn = getConnection()) {
             conn.setAutoCommit(false);
@@ -116,6 +139,7 @@ public class DatabaseManager {
                 stmt.execute("DELETE FROM ingredients");
                 stmt.execute("DELETE FROM menu");
                 stmt.execute("DELETE FROM cash_drawer");
+                stmt.execute("DELETE FROM config");
                 stmt.execute("DELETE FROM sqlite_sequence");
 
                 try (PreparedStatement ps = conn.prepareStatement(
@@ -161,6 +185,16 @@ public class DatabaseManager {
                     }
                 }
 
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO config (config_key, config_value) VALUES (?, ?)")) {
+                    for (String line : configLines) {
+                        String[] cols = line.split(",");
+                        ps.setString(1, cols[0].trim());
+                        ps.setInt(2, Integer.parseInt(cols[1].trim()));
+                        ps.executeUpdate();
+                    }
+                }
+
                 conn.commit();
             } catch (Exception ex) {
                 conn.rollback();
@@ -168,8 +202,25 @@ public class DatabaseManager {
             }
         }
 
-        // DB初期化が確定した直後にスプレッドシートへも初期化を連動させる
         SheetSyncService.syncAsync("reset", null, null, 0, getMenuList(), getIngredientStocks());
+    }
+
+    /**
+     * configテーブルから指定キーの整数値を取得する（見つからない場合は defaultValue を返す）
+     */
+    public static int getConfigInt(String key, int defaultValue) {
+        String sql = "SELECT config_value FROM config WHERE config_key = ?";
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, key);
+            ResultSet rs = ps.executeQuery();
+            if (rs.next()) {
+                return rs.getInt("config_value");
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return defaultValue;
     }
 
     private static List<String> readCsvDataLines(String filePath) throws IOException {
@@ -231,9 +282,6 @@ public class DatabaseManager {
         return list;
     }
 
-    /**
-     * スプレッドシート連携用：現在の材料名と残り在庫数を取得する
-     */
     public static Map<String, Integer> getIngredientStocks() {
         Map<String, Integer> map = new LinkedHashMap<>();
         try (Connection conn = getConnection();
@@ -262,9 +310,6 @@ public class DatabaseManager {
         return map;
     }
 
-    /**
-     * 商品を「売り切れ」状態に更新し、スプレッドシートへも連動する
-     */
     public static void markSoldOut(int itemId) {
         String sql = "UPDATE menu SET is_sold_out = 1 WHERE item_id = ?";
         try (Connection conn = getConnection();
@@ -272,7 +317,6 @@ public class DatabaseManager {
             ps.setInt(1, itemId);
             ps.executeUpdate();
 
-            // DB更新直後にスプレッドシートへ最新の販売状況を送信
             SheetSyncService.syncAsync("sold_out", null, null, 0, getMenuList(), getIngredientStocks());
         } catch (SQLException e) {
             e.printStackTrace();
@@ -301,9 +345,6 @@ public class DatabaseManager {
         return 0;
     }
 
-    /**
-     * 3枚目の「会計完了」押下時のDB一括更新 ＋ スプレッドシート自動同期
-     */
     public static void completeSale(
             Map<Integer, Integer> cartItems,
             int totalAmount,
@@ -314,7 +355,6 @@ public class DatabaseManager {
     ) throws SQLException {
 
         String now = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
-        // 非同期スレッドで安全に読めるよう、この時点のカート内容をコピーしておく
         Map<Integer, Integer> cartSnapshot = new LinkedHashMap<>(cartItems);
 
         try (Connection conn = getConnection()) {
@@ -386,7 +426,6 @@ public class DatabaseManager {
             }
         }
 
-        // DB保存が完全に確定した直後に、裏側でスプレッドシートへ送信する
         SheetSyncService.syncAsync("sale", now, cartSnapshot, totalAmount, getMenuList(), getIngredientStocks());
     }
 }

@@ -21,10 +21,6 @@ import javafx.scene.layout.VBox;
 
 public class MainView {
 
-    private static final int TARGET_SALES = 30000;
-    private static final int INITIAL_COST = 15000;
-    private static final int AVG_PRICE = 350;
-
     // 上部エリアのラベル
     private Label targetRemainLabel;
     private Label profitRemainLabel;
@@ -314,15 +310,22 @@ private HBox createBottomArea() {
         return card;
     }
 
+// ※先頭にあった TARGET_SALES / INITIAL_COST / AVG_PRICE の3行は削除します
+
     public void refreshData() {
+        // DB（config.csv由来）から目標売上・仕入れ原価・平均単価を取得する
+        int targetSales = DatabaseManager.getConfigInt("target_sales", 30000);
+        int initialCost = DatabaseManager.getConfigInt("initial_cost", 15000);
+        int avgPrice = Math.max(1, DatabaseManager.getConfigInt("avg_price", 350));
+
         int sales = DatabaseManager.getTotalSalesAmount();
-        int profit = sales - INITIAL_COST;
+        int profit = sales - initialCost;
 
-        int remainToTarget = Math.max(0, TARGET_SALES - sales);
-        int targetCount = (int) Math.ceil((double) remainToTarget / AVG_PRICE);
+        int remainToTarget = Math.max(0, targetSales - sales);
+        int targetCount = (int) Math.ceil((double) remainToTarget / avgPrice);
 
-        int remainToProfit = Math.max(0, INITIAL_COST - sales);
-        int profitCount = (int) Math.ceil((double) remainToProfit / AVG_PRICE);
+        int remainToProfit = Math.max(0, initialCost - sales);
+        int profitCount = (int) Math.ceil((double) remainToProfit / avgPrice);
 
         targetRemainLabel.setText("目標売上まであと：" + targetCount + "個（残り " + remainToTarget + "円）");
         profitRemainLabel.setText(remainToProfit == 0
