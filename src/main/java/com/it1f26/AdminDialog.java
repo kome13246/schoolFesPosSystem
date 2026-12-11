@@ -204,30 +204,13 @@ public class AdminDialog {
             Label dLabel = new Label(denom + "円");
             dLabel.setStyle("-fx-font-weight: bold;");
 
-            Label countLabel = new Label(editingDrawer.getOrDefault(denom, 0) + "枚");
-            countLabel.setStyle("-fx-font-size: 14px; -fx-font-weight: bold;");
-
-            Button plusBtn = new Button("＋");
-            plusBtn.setMinWidth(42);
-            plusBtn.setOnAction(e -> {
-                int next = editingDrawer.getOrDefault(denom, 0) + 1;
-                editingDrawer.put(denom, next);
-                countLabel.setText(next + "枚");
+int initialCount = editingDrawer.getOrDefault(denom, 0);
+            HBox stepper = ModalOverlayManager.createNumberStepper(initialCount, 54, newCount -> {
+                editingDrawer.put(denom, newCount);
                 updateDiffLabel(initialTotal[0], editingDrawer, afterLabel);
             });
 
-            Button minusBtn = new Button("－");
-            minusBtn.setMinWidth(42);
-            minusBtn.setOnAction(e -> {
-                int curr = editingDrawer.getOrDefault(denom, 0);
-                if (curr > 0) {
-                    editingDrawer.put(denom, curr - 1);
-                    countLabel.setText((curr - 1) + "枚");
-                    updateDiffLabel(initialTotal[0], editingDrawer, afterLabel);
-                }
-            });
-
-            cell.getChildren().addAll(dLabel, plusBtn, countLabel, minusBtn);
+            cell.getChildren().addAll(dLabel, stepper);
             grid.add(cell, col, 0);
             col++;
         }

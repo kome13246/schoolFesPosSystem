@@ -11,11 +11,16 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.Separator;
 import javafx.scene.layout.GridPane;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 
 public class CheckoutDialog {
 
     private static final int[] DENOMINATIONS = { 10000, 5000, 1000, 500, 100, 50, 10 };
+    // DB・お釣り計算用の全7金種
+    private static final int[] ALL_DENOMINATIONS = { 10000, 5000, 1000, 500, 100, 50, 10 };
+    // お客さんから受け付ける金種（1万円・5千円を除外）
+    private static final int[] ACCEPTED_DENOMINATIONS = { 1000, 500, 100, 50, 10 };
 
     private final Map<Integer, Integer> receivedCash = new LinkedHashMap<>();
 
@@ -46,7 +51,7 @@ public class CheckoutDialog {
         this.currentTotalAmount = totalAmount;
         this.onSaleCompleted = onComplete;
 
-        for (int d : DENOMINATIONS) {
+        for (int d : ALL_DENOMINATIONS) {
             receivedCash.put(d, 0);
         }
         this.latestReceivedTotal = 0;
@@ -96,47 +101,29 @@ public class CheckoutDialog {
         inputTitle.setStyle("-fx-font-size: 15px; -fx-font-weight: bold;");
 
         GridPane grid = new GridPane();
-        grid.setHgap(12);
+        grid.setHgap(10);
         grid.setVgap(10);
         grid.setAlignment(Pos.CENTER);
 
         Map<Integer, Integer> currentDrawer = DatabaseManager.getCashDrawer();
 
         int col = 0;
-        for (int denom : DENOMINATIONS) {
+        for (int denom : ACCEPTED_DENOMINATIONS) {
             VBox cell = new VBox(6);
             cell.setAlignment(Pos.CENTER);
-            cell.setPadding(new Insets(8));
+            cell.setPadding(new Insets(8,6,8,6));
             cell.setStyle("-fx-border-color: #E0E0E0; -fx-border-radius: 6;");
 
             Label dLabel = new Label(denom + "円");
             dLabel.setStyle("-fx-font-weight: bold;");
 
             int initialCount = receivedCash.getOrDefault(denom, 0);
-            Label countLabel = new Label(initialCount + "枚");
-            countLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
-
-            Button plusBtn = new Button("＋");
-            plusBtn.setMinWidth(44);
-            plusBtn.setOnAction(e -> {
-                int c = receivedCash.get(denom) + 1;
-                receivedCash.put(denom, c);
-                countLabel.setText(c + "枚");
+            HBox stepper = ModalOverlayManager.createNumberStepper(initialCount, 54, newCount -> {
+                receivedCash.put(denom, newCount);
                 updateJudgment(currentDrawer, currentTotalAmount);
             });
 
-            Button minusBtn = new Button("－");
-            minusBtn.setMinWidth(44);
-            minusBtn.setOnAction(e -> {
-                int c = receivedCash.get(denom);
-                if (c > 0) {
-                    receivedCash.put(denom, c - 1);
-                    countLabel.setText((c - 1) + "枚");
-                    updateJudgment(currentDrawer, currentTotalAmount);
-                }
-            });
-
-            cell.getChildren().addAll(dLabel, plusBtn, countLabel, minusBtn);
+            cell.getChildren().addAll(dLabel, stepper);
             grid.add(cell, col, 0);
             col++;
         }
@@ -179,7 +166,7 @@ public class CheckoutDialog {
                     }
                     showReturnChangeStep();
                 },
-                780, 620);
+                900, 620);
     }
 
     private void updateJudgment(Map<Integer, Integer> currentDrawer, int totalAmount) {

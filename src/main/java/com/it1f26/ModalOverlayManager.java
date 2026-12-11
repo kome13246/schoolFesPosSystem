@@ -12,10 +12,14 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 
+import java.util.function.IntConsumer;
+import javafx.scene.control.TextField;
+import javafx.scene.control.TextFormatter;
+
 public class ModalOverlayManager extends StackPane {
 
     private final StackPane modalBackdrop; // ポップアップ用の半透明暗幕
-    private final StackPane lockBackdrop;  // シフト交代ロック用の暗幕
+    private final StackPane lockBackdrop; // シフト交代ロック用の暗幕
 
     public ModalOverlayManager(Node mainContent) {
         // レイヤー1: 通常のレジメイン画面
@@ -67,10 +71,9 @@ public class ModalOverlayManager extends StackPane {
         card.setMaxWidth(maxWidth);
         card.setMaxHeight(maxHeight);
         card.setStyle(
-            "-fx-background-color: #FFFFFF;" +
-            "-fx-background-radius: 16;" +
-            "-fx-effect: dropshadow(three-pass-box, rgba(0,0,0,0.35), 20, 0, 0, 8);"
-        );
+                "-fx-background-color: #FFFFFF;" +
+                        "-fx-background-radius: 16;" +
+                        "-fx-effect: dropshadow(three-pass-box, rgba(0,0,0,0.35), 20, 0, 0, 8);");
 
         // --- 上部ヘッダー（左上: 戻るボタン / 中央: タイトル） ---
         HBox header = new HBox(12);
@@ -80,10 +83,9 @@ public class ModalOverlayManager extends StackPane {
 
         Button backBtn = new Button(backText != null ? "← " + backText : "← 戻る");
         backBtn.setStyle(
-            "-fx-background-color: #F1F5F9; -fx-text-fill: #334155;" +
-            "-fx-font-size: 15px; -fx-font-weight: bold;" +
-            "-fx-padding: 10 18; -fx-background-radius: 8; -fx-cursor: hand;"
-        );
+                "-fx-background-color: #F1F5F9; -fx-text-fill: #334155;" +
+                        "-fx-font-size: 15px; -fx-font-weight: bold;" +
+                        "-fx-padding: 10 18; -fx-background-radius: 8; -fx-cursor: hand;");
         if (backText == null && onBack == null) {
             backBtn.setVisible(false);
         } else {
@@ -125,10 +127,9 @@ public class ModalOverlayManager extends StackPane {
 
             Button nextBtn = new Button(nextText + " →");
             nextBtn.setStyle(
-                "-fx-background-color: #2563EB; -fx-text-fill: #FFFFFF;" +
-                "-fx-font-size: 16px; -fx-font-weight: bold;" +
-                "-fx-padding: 12 28; -fx-background-radius: 8; -fx-cursor: hand;"
-            );
+                    "-fx-background-color: #2563EB; -fx-text-fill: #FFFFFF;" +
+                            "-fx-font-size: 16px; -fx-font-weight: bold;" +
+                            "-fx-padding: 12 28; -fx-background-radius: 8; -fx-cursor: hand;");
             nextBtn.setOnAction(e -> onNext.run());
 
             footer.getChildren().add(nextBtn);
@@ -173,17 +174,15 @@ public class ModalOverlayManager extends StackPane {
         lockCard.setAlignment(Pos.CENTER);
         lockCard.setPadding(new Insets(36));
         lockCard.setStyle(
-            "-fx-background-color: #FFFFFF;" +
-            "-fx-background-radius: 16;" +
-            "-fx-effect: dropshadow(three-pass-box, rgba(0,0,0,0.4), 24, 0, 0, 10);"
-        );
+                "-fx-background-color: #FFFFFF;" +
+                        "-fx-background-radius: 16;" +
+                        "-fx-effect: dropshadow(three-pass-box, rgba(0,0,0,0.4), 24, 0, 0, 10);");
 
         Label badge = new Label("操作ロック中");
         badge.setStyle(
-            "-fx-background-color: #FEF3C7; -fx-text-fill: #B45309;" +
-            "-fx-font-size: 14px; -fx-font-weight: bold;" +
-            "-fx-padding: 6 16; -fx-background-radius: 20;"
-        );
+                "-fx-background-color: #FEF3C7; -fx-text-fill: #B45309;" +
+                        "-fx-font-size: 14px; -fx-font-weight: bold;" +
+                        "-fx-padding: 6 16; -fx-background-radius: 20;");
 
         Label title = new Label("シフト交代が完了しました");
         title.setStyle("-fx-font-size: 24px; -fx-font-weight: bold; -fx-text-fill: #0F172A;");
@@ -198,23 +197,23 @@ public class ModalOverlayManager extends StackPane {
         Button syncStartBtn = new Button("シートから最新データを同期して開始");
         syncStartBtn.setMaxWidth(Double.MAX_VALUE);
         syncStartBtn.setStyle(
-            "-fx-background-color: #2563EB; -fx-text-fill: #FFFFFF;" +
-            "-fx-font-size: 16px; -fx-font-weight: bold;" +
-            "-fx-padding: 14 20; -fx-background-radius: 8; -fx-cursor: hand;"
-        );
+                "-fx-background-color: #2563EB; -fx-text-fill: #FFFFFF;" +
+                        "-fx-font-size: 16px; -fx-font-weight: bold;" +
+                        "-fx-padding: 14 20; -fx-background-radius: 8; -fx-cursor: hand;");
         syncStartBtn.setOnAction(e -> {
-            if (onSyncAndStart != null) onSyncAndStart.run();
+            if (onSyncAndStart != null)
+                onSyncAndStart.run();
         });
 
         Button localStartBtn = new Button("このPCのデータのままロック解除");
         localStartBtn.setMaxWidth(Double.MAX_VALUE);
         localStartBtn.setStyle(
-            "-fx-background-color: #F1F5F9; -fx-text-fill: #334155;" +
-            "-fx-font-size: 15px; -fx-font-weight: bold;" +
-            "-fx-padding: 12 20; -fx-background-radius: 8; -fx-cursor: hand;"
-        );
+                "-fx-background-color: #F1F5F9; -fx-text-fill: #334155;" +
+                        "-fx-font-size: 15px; -fx-font-weight: bold;" +
+                        "-fx-padding: 12 20; -fx-background-radius: 8; -fx-cursor: hand;");
         localStartBtn.setOnAction(e -> {
-            if (onLocalStart != null) onLocalStart.run();
+            if (onLocalStart != null)
+                onLocalStart.run();
         });
 
         lockCard.getChildren().addAll(badge, title, desc, syncStartBtn, localStartBtn);
@@ -231,5 +230,56 @@ public class ModalOverlayManager extends StackPane {
         lockBackdrop.getChildren().clear();
         lockBackdrop.setVisible(false);
         lockBackdrop.setManaged(false);
+    }
+
+    public static HBox createNumberStepper(int initialValue, double fieldWidth, IntConsumer onValueChanged) {
+        TextField field = new TextField(String.valueOf(initialValue));
+        field.setMinWidth(fieldWidth);   // 親枠に押し潰されるのを防止
+        field.setPrefWidth(fieldWidth);
+        field.setMaxWidth(fieldWidth);
+        field.setAlignment(Pos.CENTER);        field.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
+
+        // 半角数字（0〜9）のみ許可するフィルター
+        field.setTextFormatter(new TextFormatter<>(change -> {
+            String newText = change.getControlNewText();
+            return newText.matches("\\d*") ? change : null;
+        }));
+
+        // 直接入力されたときの連動
+        field.textProperty().addListener((obs, oldVal, newVal) -> {
+            int val = newVal.isEmpty() ? 0 : Integer.parseInt(newVal);
+            onValueChanged.accept(val);
+        });
+
+        // 空欄のままフォーカスが外れたら "0" に整形する
+        field.focusedProperty().addListener((obs, wasFocused, isFocused) -> {
+            if (!isFocused && field.getText().isEmpty()) {
+                field.setText("0");
+            }
+        });
+
+        Button minusBtn = new Button("－");
+        minusBtn.setMinWidth(34);
+        minusBtn.setPrefWidth(34);
+        minusBtn.setMinHeight(36);
+                minusBtn.setOnAction(e -> {
+            int curr = field.getText().isEmpty() ? 0 : Integer.parseInt(field.getText());
+            if (curr > 0) {
+                field.setText(String.valueOf(curr - 1));
+            }
+        });
+
+        Button plusBtn = new Button("＋");
+        plusBtn.setMinWidth(34);
+        plusBtn.setPrefWidth(34);
+        plusBtn.setMinHeight(36);
+        plusBtn.setOnAction(e -> {
+            int curr = field.getText().isEmpty() ? 0 : Integer.parseInt(field.getText());
+            field.setText(String.valueOf(curr + 1));
+        });
+
+        HBox box = new HBox(4, minusBtn, field, plusBtn);
+        box.setAlignment(Pos.CENTER);
+        return box;
     }
 }
