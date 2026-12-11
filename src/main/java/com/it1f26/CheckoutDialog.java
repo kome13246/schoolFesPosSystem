@@ -7,7 +7,6 @@ import java.util.Map;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Alert;
-import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.Separator;
 import javafx.scene.layout.GridPane;
@@ -16,7 +15,6 @@ import javafx.scene.layout.VBox;
 
 public class CheckoutDialog {
 
-    private static final int[] DENOMINATIONS = { 10000, 5000, 1000, 500, 100, 50, 10 };
     // DB・お釣り計算用の全7金種
     private static final int[] ALL_DENOMINATIONS = { 10000, 5000, 1000, 500, 100, 50, 10 };
     // お客さんから受け付ける金種（1万円・5千円を除外）
@@ -29,13 +27,13 @@ public class CheckoutDialog {
 
     private ChangeCalculator.ChangeResult latestResult;
     private int latestReceivedTotal = 0;
-    private boolean canProceed = false; // お釣り計算OKで次へ進めるかの判定フラグ
+    private boolean canProceed = false;
 
-    // 2枚目・3枚目を行き来するために状態を保持するフィールド
     private ModalOverlayManager overlayManager;
     private Map<Integer, Integer> currentCart;
     private List<DatabaseManager.MenuItem> currentMenuList;
     private int currentTotalAmount;
+    private String currentStaffId;
     private Runnable onSaleCompleted;
 
     public void show(
@@ -43,12 +41,14 @@ public class CheckoutDialog {
             Map<Integer, Integer> cart,
             List<DatabaseManager.MenuItem> menuList,
             int totalAmount,
+            String staffId,
             Runnable onComplete) {
 
         this.overlayManager = overlayManager;
         this.currentCart = cart;
         this.currentMenuList = menuList;
         this.currentTotalAmount = totalAmount;
+        this.currentStaffId = staffId;
         this.onSaleCompleted = onComplete;
 
         for (int d : ALL_DENOMINATIONS) {
@@ -97,8 +97,8 @@ public class CheckoutDialog {
         inputBox.setStyle(
                 "-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;");
 
-        Label inputTitle = new Label("お客さんから受け取った紙幣・硬貨を入力");
-        inputTitle.setStyle("-fx-font-size: 15px; -fx-font-weight: bold;");
+        Label inputTitle = new Label("お客さんから受け取った紙幣・硬貨を入力（※1万円札・5千円札は受付不可）");
+        inputTitle.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #B45309;");
 
         GridPane grid = new GridPane();
         grid.setHgap(10);
@@ -111,14 +111,14 @@ public class CheckoutDialog {
         for (int denom : ACCEPTED_DENOMINATIONS) {
             VBox cell = new VBox(6);
             cell.setAlignment(Pos.CENTER);
-            cell.setPadding(new Insets(8,6,8,6));
+            cell.setPadding(new Insets(8, 6, 8, 6));
             cell.setStyle("-fx-border-color: #E0E0E0; -fx-border-radius: 6;");
 
             Label dLabel = new Label(denom + "円");
             dLabel.setStyle("-fx-font-weight: bold;");
 
             int initialCount = receivedCash.getOrDefault(denom, 0);
-            HBox stepper = ModalOverlayManager.createNumberStepper(initialCount, 54, newCount -> {
+            HBox stepper = ModalOverlayManager.createNumberStepper(initialCount, 60, newCount -> {
                 receivedCash.put(denom, newCount);
                 updateJudgment(currentDrawer, currentTotalAmount);
             });
@@ -144,13 +144,10 @@ public class CheckoutDialog {
 
         judgeBox.getChildren().addAll(receivedTotalLabel, changeStatusLabel);
 
-        // 3枚目から戻ってきた場合も現在の入力値で判定を再表示する
         updateJudgment(currentDrawer, currentTotalAmount);
 
-        // 3つのエリアを root に追加する
         root.getChildren().addAll(summaryBox, inputBox, judgeBox);
 
-        // --- 4. 共通ポップアップ枠で表示（7金種が並ぶよう幅を780に設定） ---
         overlayManager.showModal(
                 "お会計・受取金額入力",
                 root,
@@ -238,22 +235,20 @@ public class CheckoutDialog {
 
         root.getChildren().addAll(header, listBox);
 
-        // 左上：受取入力へ戻る / 右下：会計確定
         overlayManager.showModal(
                 "お釣り返却の指示",
                 root,
                 "受取入力へ戻る", () -> showPaymentStep(),
                 "お渡し完了・会計確定", () -> {
                     try {
-                        // DBへ売上・明細・在庫減算・金種増減を一括保存
                         DatabaseManager.completeSale(
                                 currentCart,
                                 currentTotalAmount,
                                 latestReceivedTotal,
                                 changeAmount,
                                 receivedCash,
-                                latestResult.returnMap);
-                        // 1枚目の画面を更新してポップアップを閉じる
+                                latestResult.returnMap,
+                                currentStaffId);
                         if (onSaleCompleted != null) {
                             onSaleCompleted.run();
                         }

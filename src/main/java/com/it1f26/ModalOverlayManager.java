@@ -234,24 +234,34 @@ public class ModalOverlayManager extends StackPane {
 
     public static HBox createNumberStepper(int initialValue, double fieldWidth, IntConsumer onValueChanged) {
         TextField field = new TextField(String.valueOf(initialValue));
-        field.setMinWidth(fieldWidth);   // 親枠に押し潰されるのを防止
+        field.setMinWidth(fieldWidth);
         field.setPrefWidth(fieldWidth);
         field.setMaxWidth(fieldWidth);
-        field.setAlignment(Pos.CENTER);        field.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
+        field.setAlignment(Pos.CENTER);
+        field.setStyle("-fx-font-size: 16px; -fx-font-weight: bold; -fx-padding: 6 2;");
 
-        // 半角数字（0〜9）のみ許可するフィルター
+        // 半角数字かつ最大5桁（99,999まで）に制限して桁あふれを防止
         field.setTextFormatter(new TextFormatter<>(change -> {
             String newText = change.getControlNewText();
-            return newText.matches("\\d*") ? change : null;
+            return newText.matches("\\d{0,5}") ? change : null;
         }));
 
-        // 直接入力されたときの連動
+        // 直接入力されたときの連動（先頭に余分な0がついたら整形する）
         field.textProperty().addListener((obs, oldVal, newVal) -> {
-            int val = newVal.isEmpty() ? 0 : Integer.parseInt(newVal);
+            if (newVal.isEmpty()) {
+                onValueChanged.accept(0);
+                return;
+            }
+            int val = Integer.parseInt(newVal);
+            String normalized = String.valueOf(val);
+            if (!newVal.equals(normalized)) {
+                field.setText(normalized);
+                return;
+            }
             onValueChanged.accept(val);
         });
 
-        // 空欄のままフォーカスが外れたら "0" に整形する
+        // 空欄のままフォーカスが外れたら "0" に戻す
         field.focusedProperty().addListener((obs, wasFocused, isFocused) -> {
             if (!isFocused && field.getText().isEmpty()) {
                 field.setText("0");
@@ -262,7 +272,7 @@ public class ModalOverlayManager extends StackPane {
         minusBtn.setMinWidth(34);
         minusBtn.setPrefWidth(34);
         minusBtn.setMinHeight(36);
-                minusBtn.setOnAction(e -> {
+        minusBtn.setOnAction(e -> {
             int curr = field.getText().isEmpty() ? 0 : Integer.parseInt(field.getText());
             if (curr > 0) {
                 field.setText(String.valueOf(curr - 1));
@@ -275,7 +285,9 @@ public class ModalOverlayManager extends StackPane {
         plusBtn.setMinHeight(36);
         plusBtn.setOnAction(e -> {
             int curr = field.getText().isEmpty() ? 0 : Integer.parseInt(field.getText());
-            field.setText(String.valueOf(curr + 1));
+            if (curr < 99999) {
+                field.setText(String.valueOf(curr + 1));
+            }
         });
 
         HBox box = new HBox(4, minusBtn, field, plusBtn);

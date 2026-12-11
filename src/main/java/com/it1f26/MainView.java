@@ -30,6 +30,7 @@ public class MainView {
     private Label currentSalesLabel;
     private ModalOverlayManager overlayManager;
     private String currentStaffName = "未選択";
+    private String currentStaffId = "";
     private Label currentStaffLabel;
 
     // カートと商品リストのキャッシュ（合計金額計算用）
@@ -62,6 +63,7 @@ public class MainView {
         refreshData();
 
         this.overlayManager = new ModalOverlayManager(root);
+        openStartShiftModal();
         return this.overlayManager;
     }
 
@@ -139,7 +141,7 @@ public class MainView {
                 "-fx-background-color: #FFF8E1; -fx-text-fill: #E65100; -fx-font-size: 13px; -fx-font-weight: bold; -fx-padding: 8 14 8 14; -fx-border-color: #FFE082; -fx-border-radius: 6; -fx-background-radius: 6;");
         adminBtn.setOnAction(e -> {
             AdminDialog dialog = new AdminDialog();
-            dialog.show(overlayManager, () -> refreshData());
+            dialog.show(overlayManager,currentStaffId,currentStaffName, () -> refreshData());
         });
         Button resetBtn = new Button("CSVから初期化");
         resetBtn.setStyle(
@@ -194,13 +196,17 @@ public class MainView {
                 "キャンセル", () -> overlayManager.closeModal(),
                 "初期化を実行", () -> {
                     // config.csv の admin_password（未設定時は "1234"）と照合
-                    String expectedPass = String.valueOf(DatabaseManager.getConfigInt("admin_password", 1234));
-                    if (!expectedPass.equals(passField.getText())) {
+                    // 変更前
+                    // String expectedPass =
+                    // String.valueOf(DatabaseManager.getConfigInt("admin_password", 1234));
+
+                    // 変更後（文字列としてそのまま照合する）
+                    String expectedPass = DatabaseManager.getConfigString("admin_password", "1234").trim();
+                    if (!expectedPass.equals(passField.getText().trim())) {
                         errorLabel.setText("※パスワードが違います");
                         passField.clear();
                         return;
                     }
-
                     try {
                         DatabaseManager.resetAndLoadFromCsv();
                         cart.clear();
@@ -230,7 +236,8 @@ public class MainView {
         for (Map.Entry<Integer, Integer> entry : drawer.entrySet()) {
             int denom = entry.getKey();
             int count = entry.getValue();
-            if (denom >= 5000 && count == 0) continue; // 5000円以上は0枚なら非表示
+            if (denom >= 5000 && count == 0)
+                continue; // 5000円以上は0枚なら非表示
 
             Label denomLabel = new Label(denom + "円");
             denomLabel.setStyle("-fx-font-weight: bold; -fx-text-fill: #555555;");
@@ -281,7 +288,7 @@ public class MainView {
         // 仮の動作確認メッセージ（次のステップでここを「2枚目：受取金額入力ポップアップ」に差し替えます）
         // 2枚目の精算ポップアップを開く
         CheckoutDialog dialog = new CheckoutDialog();
-        dialog.show(overlayManager, cart, cachedMenuList, total, () -> {
+        dialog.show(overlayManager, cart, cachedMenuList, total, currentStaffId,() -> {
             // 決済完了時に実行される処理（カートを空にして1枚目を最新化）
             cart.clear();
             refreshData();
@@ -395,77 +402,174 @@ public class MainView {
         updateCartTotal();
     }
 
-    /**
-     * シフト交代ポップアップを開く
+/**
+     * シフト開始モーダル（データ同期ボタン ＋ 会計係のフルネーム自動登録）
      */
-    private void openShiftHandoverModal() {
+    private void openStartShiftModal() {
         VBox body = new VBox(16);
         body.setAlignment(Pos.CENTER_LEFT);
 
-        Label currentInfo = new Label("現在のレジ係: " + currentStaffName);
-        currentInfo.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
+        Label syncGuide = new Label("1. 別PCから引き継ぐ場合は、先に最新データを同期してください。");
+        syncGuide.setStyle("-fx-font-size: 13px; -fx-text-fill: #475569;");
 
-        Label guideLabel = new Label("次の担当者の名前を入力（または選択）して「交代確定」を押してください。\n※確定すると誤操作防止のため画面がロックされます。");
-        guideLabel.setStyle("-fx-font-size: 14px; -fx-text-fill: #475569;");
+        Button syncBtn = new Button("スプレッドシートから最新データを同期");
+        syncBtn.setStyle(
+                "-fx-background-color: #E0F2FE; -fx-text-fill: #0369A1; -fx-font-size: 13px; -fx-font-weight: bold;" +
+                "-fx-padding: 8 14; -fx-background-radius: 6; -fx-border-color: #7DD3FC; -fx-border-radius: 6; -fx-cursor: hand;");
+        syncBtn.setOnAction(e -> {
+            // TODO: 最後のステップで GAS からのデータ取得・残高復元処理を接続する
+            Alert info = new Alert(Alert.AlertType.INFORMATION);
+            info.setTitle("同期確認");
+            info.setHeaderText("スプレッドシート同期（GAS連携後に有効化されます）");
+            info.showAndWait();
+            refreshData();
+        });
 
-        TextField nextStaffField = new TextField();
-        nextStaffField.setPromptText("次のレジ係名を入力（例: 佐藤）");
-        nextStaffField.setStyle("-fx-font-size: 16px; -fx-padding: 10;");
+        Label nameGuide = new Label("2. 今回の会計係の氏名（フルネーム）を入力してください。");
+        nameGuide.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #1E293B;");
+
+        TextField nameField = new TextField();
+        nameField.setPromptText("例：山田 太郎");
+        nameField.setStyle("-fx-font-size: 16px; -fx-padding: 10;");
 
         Label errorLabel = new Label();
-        errorLabel.setStyle("-fx-text-fill: #DC2626; -fx-font-size: 13px;");
+        errorLabel.setStyle("-fx-text-fill: #DC2626; -fx-font-size: 13px; -fx-font-weight: bold;");
 
-        body.getChildren().addAll(currentInfo, guideLabel, nextStaffField, errorLabel);
+        body.getChildren().addAll(syncGuide, syncBtn, nameGuide, nameField, errorLabel);
 
+        // 左上ボタンを null にして、名前を登録するまで閉じられないようにする
         overlayManager.showModal(
-                "シフト交代・点検",
+                "シフト開始・会計係の登録",
                 body,
-                "レジに戻る", () -> overlayManager.closeModal(), // 左上ボタン
-                "交代確定", () -> { // 右下ボタン
-                    String nextName = nextStaffField.getText().trim();
-                    if (nextName.isEmpty()) {
-                        errorLabel.setText("※次のレジ係名を入力してください");
+                null, null,
+                "会計をスタート", () -> {
+                    String inputName = nameField.getText().trim();
+                    if (inputName.isEmpty()) {
+                        errorLabel.setText("※会計係の氏名を入力してください");
                         return;
                     }
-                    // ロック画面へ移行
-                    executeShiftHandover(currentStaffName, nextName);
+                    try {
+                        DatabaseManager.StaffMember staff = DatabaseManager.findOrCreateStaff(inputName);
+                        this.currentStaffId = staff.staffId;
+                        this.currentStaffName = staff.name;
+                        if (this.currentStaffLabel != null) {
+                            this.currentStaffLabel.setText("担当: " + staff.name);
+                        }
+                        overlayManager.closeModal();
+                    } catch (Exception ex) {
+                        ex.printStackTrace();
+                        errorLabel.setText("登録エラー: " + ex.getMessage());
+                    }
                 },
-                600, 420);
+                580, 440);
     }
 
     /**
-     * 交代処理を実行し、画面を操作ロック状態にする
+     * シフト交代・レジ点検ポップアップを開く
      */
-    private void executeShiftHandover(String oldStaffName, String newStaffName) {
-        // TODO: 将来ここに「点検ログのDB保存＆スプレッドシート送信」を追加する
+    private void openShiftHandoverModal() {
+        VBox body = new VBox(14);
+        body.setAlignment(Pos.CENTER_LEFT);
 
-        // 操作ロック画面を表示（既存のポップアップは自動で閉じられる）
-        overlayManager.lockForShiftHandover(
-                oldStaffName,
-                newStaffName,
-                () -> {
-                    // 「シートから最新データを同期して開始」が押されたときの処理
-                    // TODO: 将来ここに GAS からのデータ取得処理を入れる
-                    System.out.println("シートと同期して再開します");
+        Label currentInfo = new Label("現在の会計係: " + currentStaffName + "（" + currentStaffId + "）");
+        currentInfo.setStyle("-fx-font-size: 15px; -fx-font-weight: bold;");
 
-                    applyNewStaffAndUnlock(newStaffName);
-                },
-                () -> {
-                    // 「このPCのデータのままロック解除」が押されたときの処理
-                    System.out.println("ローカルデータのまま再開します");
+        Map<Integer, Integer> expectedDrawer = DatabaseManager.getCashDrawer();
+        Map<Integer, Integer> actualDrawer = new LinkedHashMap<>(expectedDrawer);
+        int[] denoms = { 10000, 5000, 1000, 500, 100, 50, 10 };
 
-                    applyNewStaffAndUnlock(newStaffName);
-                });
-    }
-
-    /**
-     * 担当者を新しい人に切り替えてロックを解除する共通処理
-     */
-    private void applyNewStaffAndUnlock(String newStaffName) {
-        this.currentStaffName = newStaffName;
-        if (this.currentStaffLabel != null) {
-            this.currentStaffLabel.setText("担当: " + newStaffName);
+        int expectedTotal = 0;
+        for (int d : denoms) {
+            expectedTotal += d * expectedDrawer.getOrDefault(d, 0);
         }
-        overlayManager.unlock();
-    }
+        final int finalExpectedTotal = expectedTotal;
+
+        Label expectedLabel = new Label("帳簿上の理論残高：" + finalExpectedTotal + "円");
+        expectedLabel.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #334155;");
+
+        Label actualLabel = new Label("実測合計：" + finalExpectedTotal + "円（差額：0円）");
+        actualLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #2E7D32;");
+
+        GridPane grid = new GridPane();
+        grid.setHgap(8);
+        grid.setVgap(8);
+        grid.setAlignment(Pos.CENTER);
+
+        int col = 0;
+        for (int denom : denoms) {
+            VBox cell = new VBox(4);
+            cell.setAlignment(Pos.CENTER);
+            cell.setPadding(new Insets(6, 4, 6, 4));
+            cell.setStyle("-fx-background-color: white; -fx-border-color: #DCE1E7; -fx-border-radius: 6;");
+
+            Label dLabel = new Label(denom + "円");
+            dLabel.setStyle("-fx-font-weight: bold; -fx-font-size: 12px;");
+
+            Label expSub = new Label("理論:" + expectedDrawer.getOrDefault(denom, 0));
+            expSub.setStyle("-fx-font-size: 11px; -fx-text-fill: #64748B;");
+
+            int initVal = actualDrawer.getOrDefault(denom, 0);
+            HBox stepper = ModalOverlayManager.createNumberStepper(initVal, 48, newVal -> {
+                actualDrawer.put(denom, newVal);
+                int actSum = 0;
+                for (int d : denoms) {
+                    actSum += d * actualDrawer.getOrDefault(d, 0);
+                }
+                int diff = actSum - finalExpectedTotal;
+                String diffStr = (diff > 0 ? "+" : "") + diff + "円";
+                actualLabel.setText("実測合計：" + actSum + "円（差額：" + diffStr + "）");
+                actualLabel.setStyle(diff == 0
+                        ? "-fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #2E7D32;"
+                        : "-fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #DC2626;");
+            });
+
+            cell.getChildren().addAll(dLabel, expSub, stepper);
+            grid.add(cell, col, 0);
+            col++;
+        }
+
+        TextField noteField = new TextField();
+        noteField.setPromptText("備考（差額が出た場合の原因や引き継ぎ事項があれば入力）");
+        noteField.setStyle("-fx-font-size: 14px; -fx-padding: 8;");
+
+        body.getChildren().addAll(currentInfo, expectedLabel, actualLabel, grid, noteField);
+
+        overlayManager.showModal(
+                "シフト交代・レジ点検",
+                body,
+                "レジに戻る", () -> overlayManager.closeModal(),
+                "点検確定・画面ロック", () -> {
+                    int actSum = 0;
+                    for (int d : denoms) {
+                        actSum += d * actualDrawer.getOrDefault(d, 0);
+                    }
+                    try {
+                        DatabaseManager.recordShiftCheck(
+                                currentStaffId,
+                                "NEXT",
+                                finalExpectedTotal,
+                                actSum,
+                                noteField.getText().trim());
+                        // TODO: ここで GAS へ全未送信データを送信する
+                    } catch (Exception ex) {
+                        ex.printStackTrace();
+                    }
+
+                    // ロック画面へ移行し、解除後は次の人の開始モーダルを開く
+                    overlayManager.lockForShiftHandover(
+                            currentStaffName,
+                            "次の担当者",
+                            () -> {
+                                // TODO: GAS から最新データ取得
+                                refreshData();
+                                overlayManager.unlock();
+                                openStartShiftModal();
+                            },
+                            () -> {
+                                overlayManager.unlock();
+                                openStartShiftModal();
+                            });
+                },
+                960, 560);
+    }    
 }
