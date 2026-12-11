@@ -141,7 +141,7 @@ public class MainView {
                 "-fx-background-color: #FFF8E1; -fx-text-fill: #E65100; -fx-font-size: 13px; -fx-font-weight: bold; -fx-padding: 8 14 8 14; -fx-border-color: #FFE082; -fx-border-radius: 6; -fx-background-radius: 6;");
         adminBtn.setOnAction(e -> {
             AdminDialog dialog = new AdminDialog();
-            dialog.show(overlayManager,currentStaffId,currentStaffName, () -> refreshData());
+            dialog.show(overlayManager, currentStaffId, currentStaffName, () -> refreshData());
         });
         Button resetBtn = new Button("CSVから初期化");
         resetBtn.setStyle(
@@ -288,7 +288,7 @@ public class MainView {
         // 仮の動作確認メッセージ（次のステップでここを「2枚目：受取金額入力ポップアップ」に差し替えます）
         // 2枚目の精算ポップアップを開く
         CheckoutDialog dialog = new CheckoutDialog();
-        dialog.show(overlayManager, cart, cachedMenuList, total, currentStaffId,() -> {
+        dialog.show(overlayManager, cart, cachedMenuList, total, currentStaffId, () -> {
             // 決済完了時に実行される処理（カートを空にして1枚目を最新化）
             cart.clear();
             refreshData();
@@ -377,7 +377,7 @@ public class MainView {
     public void refreshData() {
         // DB（config.csv由来）から目標売上・仕入れ原価・平均単価を取得する
         int targetSales = DatabaseManager.getConfigInt("target_sales", 30000);
-        int initialCost = DatabaseManager.getConfigInt("initial_cost", 15000);
+        int initialCost = DatabaseManager.getTotalCost();
         int avgPrice = Math.max(1, DatabaseManager.getConfigInt("avg_price", 350));
 
         int sales = DatabaseManager.getTotalSalesAmount();
@@ -402,31 +402,15 @@ public class MainView {
         updateCartTotal();
     }
 
-/**
+    /**
      * シフト開始モーダル（データ同期ボタン ＋ 会計係のフルネーム自動登録）
      */
     private void openStartShiftModal() {
         VBox body = new VBox(16);
         body.setAlignment(Pos.CENTER_LEFT);
 
-        Label syncGuide = new Label("1. 別PCから引き継ぐ場合は、先に最新データを同期してください。");
-        syncGuide.setStyle("-fx-font-size: 13px; -fx-text-fill: #475569;");
-
-        Button syncBtn = new Button("スプレッドシートから最新データを同期");
-        syncBtn.setStyle(
-                "-fx-background-color: #E0F2FE; -fx-text-fill: #0369A1; -fx-font-size: 13px; -fx-font-weight: bold;" +
-                "-fx-padding: 8 14; -fx-background-radius: 6; -fx-border-color: #7DD3FC; -fx-border-radius: 6; -fx-cursor: hand;");
-        syncBtn.setOnAction(e -> {
-            // TODO: 最後のステップで GAS からのデータ取得・残高復元処理を接続する
-            Alert info = new Alert(Alert.AlertType.INFORMATION);
-            info.setTitle("同期確認");
-            info.setHeaderText("スプレッドシート同期（GAS連携後に有効化されます）");
-            info.showAndWait();
-            refreshData();
-        });
-
-        Label nameGuide = new Label("2. 今回の会計係の氏名（フルネーム）を入力してください。");
-        nameGuide.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #1E293B;");
+        Label guideLabel = new Label("今回の会計係の氏名（フルネーム）を入力して「会計をスタート」を押してください。\n※開始時にスプレッドシートから最新データを自動で取り込みます。");
+        guideLabel.setStyle("-fx-font-size: 14px; -fx-text-fill: #334155;");
 
         TextField nameField = new TextField();
         nameField.setPromptText("例：山田 太郎");
@@ -435,9 +419,8 @@ public class MainView {
         Label errorLabel = new Label();
         errorLabel.setStyle("-fx-text-fill: #DC2626; -fx-font-size: 13px; -fx-font-weight: bold;");
 
-        body.getChildren().addAll(syncGuide, syncBtn, nameGuide, nameField, errorLabel);
+        body.getChildren().addAll(guideLabel, nameField, errorLabel);
 
-        // 左上ボタンを null にして、名前を登録するまで閉じられないようにする
         overlayManager.showModal(
                 "シフト開始・会計係の登録",
                 body,
@@ -449,19 +432,32 @@ public class MainView {
                         return;
                     }
                     try {
+                        // 1. 先にスプレッドシートから最新データを取得してローカルDBを復元
+                        boolean synced = GasSyncManager.fetchAllFromGas();
+                        if (!synced) {
+                            Alert warn = new Alert(Alert.AlertType.WARNING);
+                            warn.setTitle("オフライン開始");
+                            warn.setHeaderText("スプレッドシートに接続できなかったため、このPC内のデータで開始します");
+                            warn.showAndWait();
+                        }
+
+                        // 2. 今回の会計係をDBに登録（同時にGASへも送信される）
                         DatabaseManager.StaffMember staff = DatabaseManager.findOrCreateStaff(inputName);
                         this.currentStaffId = staff.staffId;
                         this.currentStaffName = staff.name;
                         if (this.currentStaffLabel != null) {
                             this.currentStaffLabel.setText("担当: " + staff.name);
                         }
+
+                        // 3. 画面を最新化して営業開始
+                        refreshData();
                         overlayManager.closeModal();
                     } catch (Exception ex) {
                         ex.printStackTrace();
-                        errorLabel.setText("登録エラー: " + ex.getMessage());
+                        errorLabel.setText("開始エラー: " + ex.getMessage());
                     }
                 },
-                580, 440);
+                560, 360);
     }
 
     /**
@@ -571,5 +567,5 @@ public class MainView {
                             });
                 },
                 960, 560);
-    }    
+    }
 }

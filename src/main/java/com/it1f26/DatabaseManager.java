@@ -27,7 +27,7 @@ public class DatabaseManager {
     private static final DateTimeFormatter DT_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final DateTimeFormatter ID_DT_FMT = DateTimeFormatter.ofPattern("MMdd-HHmmss");
 
-    public static void initializeDatabase(){
+    public static void initializeDatabase() {
         try {
             initTables();
             // 初回起動時（menuテーブルが空のとき）はCSVから自動初期化する
@@ -115,140 +115,140 @@ public class DatabaseManager {
         try (Connection conn = getConnection(); Statement stmt = conn.createStatement()) {
             // 1. 設定マスタ
             stmt.execute("""
-                CREATE TABLE IF NOT EXISTS config (
-                    key TEXT PRIMARY KEY,
-                    value TEXT NOT NULL
-                )
-            """);
+                        CREATE TABLE IF NOT EXISTS config (
+                            key TEXT PRIMARY KEY,
+                            value TEXT NOT NULL
+                        )
+                    """);
 
             // 2. レジ係マスタ
             stmt.execute("""
-                CREATE TABLE IF NOT EXISTS staff (
-                    staff_id TEXT PRIMARY KEY,
-                    name TEXT NOT NULL
-                )
-            """);
+                        CREATE TABLE IF NOT EXISTS staff (
+                            staff_id TEXT PRIMARY KEY,
+                            name TEXT NOT NULL
+                        )
+                    """);
 
             // 3. 商品・材料マスタ
             stmt.execute("""
-                CREATE TABLE IF NOT EXISTS menu (
-                    item_id INTEGER PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    price INTEGER NOT NULL,
-                    is_sold_out INTEGER NOT NULL DEFAULT 0
-                )
-            """);
+                        CREATE TABLE IF NOT EXISTS menu (
+                            item_id INTEGER PRIMARY KEY,
+                            name TEXT NOT NULL,
+                            price INTEGER NOT NULL,
+                            is_sold_out INTEGER NOT NULL DEFAULT 0
+                        )
+                    """);
 
             stmt.execute("""
-                CREATE TABLE IF NOT EXISTS ingredients (
-                    ing_id INTEGER PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    stock INTEGER NOT NULL DEFAULT 0,
-                    low_stock_threshold INTEGER NOT NULL DEFAULT 5
-                )
-            """);
+                        CREATE TABLE IF NOT EXISTS ingredients (
+                            ing_id INTEGER PRIMARY KEY,
+                            name TEXT NOT NULL,
+                            stock INTEGER NOT NULL DEFAULT 0,
+                            low_stock_threshold INTEGER NOT NULL DEFAULT 5
+                        )
+                    """);
 
             stmt.execute("""
-                CREATE TABLE IF NOT EXISTS menu_ingredients (
-                    item_id INTEGER NOT NULL,
-                    ing_id INTEGER NOT NULL,
-                    required_qty INTEGER NOT NULL DEFAULT 1,
-                    PRIMARY KEY (item_id, ing_id)
-                )
-            """);
+                        CREATE TABLE IF NOT EXISTS menu_ingredients (
+                            item_id INTEGER NOT NULL,
+                            ing_id INTEGER NOT NULL,
+                            required_qty INTEGER NOT NULL DEFAULT 1,
+                            PRIMARY KEY (item_id, ing_id)
+                        )
+                    """);
 
             // 4. 初期準備金 ＆ 現在のレジ内金種残高
             stmt.execute("""
-                CREATE TABLE IF NOT EXISTS initial_cash_drawer (
-                    denomination INTEGER PRIMARY KEY,
-                    count INTEGER NOT NULL DEFAULT 0
-                )
-            """);
+                        CREATE TABLE IF NOT EXISTS initial_cash_drawer (
+                            denomination INTEGER PRIMARY KEY,
+                            count INTEGER NOT NULL DEFAULT 0
+                        )
+                    """);
 
             stmt.execute("""
-                CREATE TABLE IF NOT EXISTS cash_drawer (
-                    denomination INTEGER PRIMARY KEY,
-                    count INTEGER NOT NULL DEFAULT 0
-                )
-            """);
+                        CREATE TABLE IF NOT EXISTS cash_drawer (
+                            denomination INTEGER PRIMARY KEY,
+                            count INTEGER NOT NULL DEFAULT 0
+                        )
+                    """);
 
             // 5. 金銭受払ログ（現金移動のマスター）
             stmt.execute("""
-                CREATE TABLE IF NOT EXISTS cash_transactions (
-                    tx_id TEXT PRIMARY KEY,
-                    created_at TEXT NOT NULL,
-                    tx_type TEXT NOT NULL,
-                    c10000 INTEGER NOT NULL DEFAULT 0,
-                    c5000 INTEGER NOT NULL DEFAULT 0,
-                    c1000 INTEGER NOT NULL DEFAULT 0,
-                    c500 INTEGER NOT NULL DEFAULT 0,
-                    c100 INTEGER NOT NULL DEFAULT 0,
-                    c50 INTEGER NOT NULL DEFAULT 0,
-                    c10 INTEGER NOT NULL DEFAULT 0,
-                    total_amount INTEGER NOT NULL DEFAULT 0
-                )
-            """);
+                        CREATE TABLE IF NOT EXISTS cash_transactions (
+                            tx_id TEXT PRIMARY KEY,
+                            created_at TEXT NOT NULL,
+                            tx_type TEXT NOT NULL,
+                            c10000 INTEGER NOT NULL DEFAULT 0,
+                            c5000 INTEGER NOT NULL DEFAULT 0,
+                            c1000 INTEGER NOT NULL DEFAULT 0,
+                            c500 INTEGER NOT NULL DEFAULT 0,
+                            c100 INTEGER NOT NULL DEFAULT 0,
+                            c50 INTEGER NOT NULL DEFAULT 0,
+                            c10 INTEGER NOT NULL DEFAULT 0,
+                            total_amount INTEGER NOT NULL DEFAULT 0
+                        )
+                    """);
 
             // 6. 売上ログ ＆ 売上明細
             stmt.execute("""
-                CREATE TABLE IF NOT EXISTS sales (
-                    sale_id TEXT PRIMARY KEY,
-                    created_at TEXT NOT NULL,
-                    total_amount INTEGER NOT NULL,
-                    received_tx_id TEXT,
-                    change_tx_id TEXT,
-                    staff_id TEXT NOT NULL
-                )
-            """);
+                        CREATE TABLE IF NOT EXISTS sales (
+                            sale_id TEXT PRIMARY KEY,
+                            created_at TEXT NOT NULL,
+                            total_amount INTEGER NOT NULL,
+                            received_tx_id TEXT,
+                            change_tx_id TEXT,
+                            staff_id TEXT NOT NULL
+                        )
+                    """);
 
             stmt.execute("""
-                CREATE TABLE IF NOT EXISTS sale_items (
-                    sale_id TEXT NOT NULL,
-                    item_id INTEGER NOT NULL,
-                    quantity INTEGER NOT NULL,
-                    subtotal INTEGER NOT NULL,
-                    PRIMARY KEY (sale_id, item_id)
-                )
-            """);
+                        CREATE TABLE IF NOT EXISTS sale_items (
+                            sale_id TEXT NOT NULL,
+                            item_id INTEGER NOT NULL,
+                            quantity INTEGER NOT NULL,
+                            subtotal INTEGER NOT NULL,
+                            PRIMARY KEY (sale_id, item_id)
+                        )
+                    """);
 
             // 7. 両替ログ
             stmt.execute("""
-                CREATE TABLE IF NOT EXISTS exchange_log (
-                    exchange_id TEXT PRIMARY KEY,
-                    created_at TEXT NOT NULL,
-                    in_tx_id TEXT,
-                    out_tx_id TEXT,
-                    diff_amount INTEGER NOT NULL DEFAULT 0,
-                    staff_id TEXT NOT NULL
-                )
-            """);
+                        CREATE TABLE IF NOT EXISTS exchange_log (
+                            exchange_id TEXT PRIMARY KEY,
+                            created_at TEXT NOT NULL,
+                            in_tx_id TEXT,
+                            out_tx_id TEXT,
+                            diff_amount INTEGER NOT NULL DEFAULT 0,
+                            staff_id TEXT NOT NULL
+                        )
+                    """);
 
             // 8. 経費・在庫補充ログ
             stmt.execute("""
-                CREATE TABLE IF NOT EXISTS expense_log (
-                    expense_id TEXT PRIMARY KEY,
-                    created_at TEXT NOT NULL,
-                    ing_id INTEGER NOT NULL,
-                    ing_name TEXT NOT NULL,
-                    added_qty INTEGER NOT NULL,
-                    cost_amount INTEGER NOT NULL DEFAULT 0,
-                    staff_id TEXT NOT NULL
-                )
-            """);
+                        CREATE TABLE IF NOT EXISTS expense_log (
+                            expense_id TEXT PRIMARY KEY,
+                            created_at TEXT NOT NULL,
+                            ing_id INTEGER NOT NULL,
+                            ing_name TEXT NOT NULL,
+                            added_qty INTEGER NOT NULL,
+                            cost_amount INTEGER NOT NULL DEFAULT 0,
+                            staff_id TEXT NOT NULL
+                        )
+                    """);
 
             // 9. シフト交代・レジ点検ログ
             stmt.execute("""
-                CREATE TABLE IF NOT EXISTS shift_check_log (
-                    check_id TEXT PRIMARY KEY,
-                    created_at TEXT NOT NULL,
-                    old_staff_id TEXT NOT NULL,
-                    new_staff_id TEXT NOT NULL,
-                    expected_total INTEGER NOT NULL,
-                    actual_total INTEGER NOT NULL,
-                    diff_amount INTEGER NOT NULL,
-                    note TEXT
-                )
-            """);
+                        CREATE TABLE IF NOT EXISTS shift_check_log (
+                            check_id TEXT PRIMARY KEY,
+                            created_at TEXT NOT NULL,
+                            old_staff_id TEXT NOT NULL,
+                            new_staff_id TEXT NOT NULL,
+                            expected_total INTEGER NOT NULL,
+                            actual_total INTEGER NOT NULL,
+                            diff_amount INTEGER NOT NULL,
+                            note TEXT
+                        )
+                    """);
         }
     }
 
@@ -348,7 +348,8 @@ public class DatabaseManager {
 
                 // 6. cash_drawer.csv（初期準備金と現在残高の両方にセット）
                 Map<Integer, Integer> initCash = new LinkedHashMap<>();
-                for (int d : DENOMINATIONS) initCash.put(d, 0);
+                for (int d : DENOMINATIONS)
+                    initCash.put(d, 0);
 
                 for (String[] row : readCsv(INIT_DIR + "/cash_drawer.csv")) {
                     if (row.length >= 2) {
@@ -361,8 +362,8 @@ public class DatabaseManager {
                 for (Map.Entry<Integer, Integer> entry : initCash.entrySet()) {
                     try (PreparedStatement ps1 = conn.prepareStatement(
                             "INSERT INTO initial_cash_drawer(denomination, count) VALUES(?, ?)");
-                         PreparedStatement ps2 = conn.prepareStatement(
-                            "INSERT INTO cash_drawer(denomination, count) VALUES(?, ?)")) {
+                            PreparedStatement ps2 = conn.prepareStatement(
+                                    "INSERT INTO cash_drawer(denomination, count) VALUES(?, ?)")) {
                         ps1.setInt(1, entry.getKey());
                         ps1.setInt(2, entry.getValue());
                         ps1.executeUpdate();
@@ -384,7 +385,8 @@ public class DatabaseManager {
     private static List<String[]> readCsv(String filePath) throws Exception {
         List<String[]> rows = new ArrayList<>();
         File file = new File(filePath);
-        if (!file.exists()) return rows;
+        if (!file.exists())
+            return rows;
 
         try (BufferedReader br = new BufferedReader(
                 new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
@@ -393,7 +395,8 @@ public class DatabaseManager {
             while ((line = br.readLine()) != null) {
                 // UTF-8 BOM除去
                 line = line.replace("\uFEFF", "").trim();
-                if (line.isEmpty()) continue;
+                if (line.isEmpty())
+                    continue;
                 if (isFirst) {
                     isFirst = false; // ヘッダー行をスキップ
                     continue;
@@ -410,7 +413,8 @@ public class DatabaseManager {
 
     public static int getConfigInt(String key, int defaultValue) {
         String val = getConfigString(key, null);
-        if (val == null) return defaultValue;
+        if (val == null)
+            return defaultValue;
         try {
             return Integer.parseInt(val.trim());
         } catch (NumberFormatException e) {
@@ -423,7 +427,8 @@ public class DatabaseManager {
         try (Connection conn = getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, key);
             try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) return rs.getString("value");
+                if (rs.next())
+                    return rs.getString("value");
             }
         } catch (SQLException e) {
             e.printStackTrace();
@@ -435,8 +440,8 @@ public class DatabaseManager {
         List<StaffMember> list = new ArrayList<>();
         String sql = "SELECT staff_id, name FROM staff ORDER BY staff_id";
         try (Connection conn = getConnection();
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery(sql)) {
+                Statement stmt = conn.createStatement();
+                ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {
                 list.add(new StaffMember(rs.getString("staff_id"), rs.getString("name")));
             }
@@ -447,18 +452,21 @@ public class DatabaseManager {
     }
 
     public static String getStaffNameById(String staffId) {
-        if (staffId == null || staffId.isEmpty()) return "未選択";
+        if (staffId == null || staffId.isEmpty())
+            return "未選択";
         String sql = "SELECT name FROM staff WHERE staff_id = ?";
         try (Connection conn = getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, staffId);
             try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) return rs.getString("name");
+                if (rs.next())
+                    return rs.getString("name");
             }
         } catch (SQLException e) {
             e.printStackTrace();
         }
         return staffId;
     }
+
     /**
      * 名前からスタッフを検索し、未登録であればUUID付きIDを自動採番してDBに登録する
      */
@@ -482,6 +490,7 @@ public class DatabaseManager {
             ps.setString(1, newStaffId);
             ps.setString(2, cleaned);
             ps.executeUpdate();
+            GasSyncManager.appendRowsAsync("staff", List.of(List.of(newStaffId, cleaned)));
         }
         return new StaffMember(newStaffId, cleaned);
     }
@@ -511,30 +520,42 @@ public class DatabaseManager {
             Map<Integer, Integer> deltaMap) throws SQLException {
 
         String txId = generateId("TX");
-        int total = 0;
-        for (int d : DENOMINATIONS) {
-            total += d * deltaMap.getOrDefault(d, 0);
-        }
+        int c10000 = deltaMap.getOrDefault(10000, 0);
+        int c5000 = deltaMap.getOrDefault(5000, 0);
+        int c1000 = deltaMap.getOrDefault(1000, 0);
+        int c500 = deltaMap.getOrDefault(500, 0);
+        int c100 = deltaMap.getOrDefault(100, 0);
+        int c50 = deltaMap.getOrDefault(50, 0);
+        int c10 = deltaMap.getOrDefault(10, 0);
+
+        int total = 10000 * c10000 + 5000 * c5000 + 1000 * c1000
+                + 500 * c500 + 100 * c100 + 50 * c50 + 10 * c10;
 
         String sql = """
-            INSERT INTO cash_transactions
-            (tx_id, created_at, tx_type, c10000, c5000, c1000, c500, c100, c50, c10, total_amount)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """;
+                    INSERT INTO cash_transactions
+                    (tx_id, created_at, tx_type, c10000, c5000, c1000, c500, c100, c50, c10, total_amount)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """;
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, txId);
             ps.setString(2, createdAt);
             ps.setString(3, txType);
-            ps.setInt(4, deltaMap.getOrDefault(10000, 0));
-            ps.setInt(5, deltaMap.getOrDefault(5000, 0));
-            ps.setInt(6, deltaMap.getOrDefault(1000, 0));
-            ps.setInt(7, deltaMap.getOrDefault(500, 0));
-            ps.setInt(8, deltaMap.getOrDefault(100, 0));
-            ps.setInt(9, deltaMap.getOrDefault(50, 0));
-            ps.setInt(10, deltaMap.getOrDefault(10, 0));
+            ps.setInt(4, c10000);
+            ps.setInt(5, c5000);
+            ps.setInt(6, c1000);
+            ps.setInt(7, c500);
+            ps.setInt(8, c100);
+            ps.setInt(9, c50);
+            ps.setInt(10, c10);
             ps.setInt(11, total);
             ps.executeUpdate();
         }
+
+        // スプレッドシートの cash_transactions シートへ追記送信
+        GasSyncManager.appendRowsAsync("cash_transactions", List.of(List.of(
+                txId, createdAt, txType,
+                c10000, c5000, c1000, c500, c100, c50, c10, total)));
+
         return txId;
     }
 
@@ -546,11 +567,12 @@ public class DatabaseManager {
             conn.setAutoCommit(false);
             try {
                 Map<Integer, Integer> restored = new LinkedHashMap<>();
-                for (int d : DENOMINATIONS) restored.put(d, 0);
+                for (int d : DENOMINATIONS)
+                    restored.put(d, 0);
 
                 // 1. 初期準備金を取得
                 try (Statement stmt = conn.createStatement();
-                     ResultSet rs = stmt.executeQuery("SELECT denomination, count FROM initial_cash_drawer")) {
+                        ResultSet rs = stmt.executeQuery("SELECT denomination, count FROM initial_cash_drawer")) {
                     while (rs.next()) {
                         restored.put(rs.getInt("denomination"), rs.getInt("count"));
                     }
@@ -558,26 +580,26 @@ public class DatabaseManager {
 
                 // 2. 全受払ログの増減を合算
                 String sumSql = """
-                    SELECT
-                        COALESCE(SUM(c10000), 0) AS s10000,
-                        COALESCE(SUM(c5000), 0)  AS s5000,
-                        COALESCE(SUM(c1000), 0)  AS s1000,
-                        COALESCE(SUM(c500), 0)   AS s500,
-                        COALESCE(SUM(c100), 0)   AS s100,
-                        COALESCE(SUM(c50), 0)    AS s50,
-                        COALESCE(SUM(c10), 0)    AS s10
-                    FROM cash_transactions
-                """;
+                            SELECT
+                                COALESCE(SUM(c10000), 0) AS s10000,
+                                COALESCE(SUM(c5000), 0)  AS s5000,
+                                COALESCE(SUM(c1000), 0)  AS s1000,
+                                COALESCE(SUM(c500), 0)   AS s500,
+                                COALESCE(SUM(c100), 0)   AS s100,
+                                COALESCE(SUM(c50), 0)    AS s50,
+                                COALESCE(SUM(c10), 0)    AS s10
+                            FROM cash_transactions
+                        """;
                 try (Statement stmt = conn.createStatement();
-                     ResultSet rs = stmt.executeQuery(sumSql)) {
+                        ResultSet rs = stmt.executeQuery(sumSql)) {
                     if (rs.next()) {
                         restored.put(10000, restored.get(10000) + rs.getInt("s10000"));
-                        restored.put(5000,  restored.get(5000)  + rs.getInt("s5000"));
-                        restored.put(1000,  restored.get(1000)  + rs.getInt("s1000"));
-                        restored.put(500,   restored.get(500)   + rs.getInt("s500"));
-                        restored.put(100,   restored.get(100)   + rs.getInt("s100"));
-                        restored.put(50,    restored.get(50)    + rs.getInt("s50"));
-                        restored.put(10,    restored.get(10)    + rs.getInt("s10"));
+                        restored.put(5000, restored.get(5000) + rs.getInt("s5000"));
+                        restored.put(1000, restored.get(1000) + rs.getInt("s1000"));
+                        restored.put(500, restored.get(500) + rs.getInt("s500"));
+                        restored.put(100, restored.get(100) + rs.getInt("s100"));
+                        restored.put(50, restored.get(50) + rs.getInt("s50"));
+                        restored.put(10, restored.get(10) + rs.getInt("s10"));
                     }
                 }
 
@@ -598,14 +620,177 @@ public class DatabaseManager {
         }
     }
 
+    /**
+     * 「初期在庫 － 売上消費 ＋ 補充数量」から現在の材料在庫（ingredients.stock）を再計算・復元する
+     */
+    public static void recalculateIngredientsFromLogs() throws SQLException {
+        try (Connection conn = getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                // 売上明細とレシピから材料ごとの総消費量を引く
+                String consumeSql = """
+                            SELECT mi.ing_id, COALESCE(SUM(si.quantity * mi.required_qty), 0) AS used
+                            FROM sale_items si
+                            JOIN menu_ingredients mi ON si.item_id = mi.item_id
+                            GROUP BY mi.ing_id
+                        """;
+                try (Statement stmt = conn.createStatement();
+                        ResultSet rs = stmt.executeQuery(consumeSql)) {
+                    while (rs.next()) {
+                        try (PreparedStatement ps = conn.prepareStatement(
+                                "UPDATE ingredients SET stock = MAX(0, stock - ?) WHERE ing_id = ?")) {
+                            ps.setInt(1, rs.getInt("used"));
+                            ps.setInt(2, rs.getInt("ing_id"));
+                            ps.executeUpdate();
+                        }
+                    }
+                }
+
+                // 補充ログから追加数量を足す
+                String addSql = """
+                            SELECT ing_id, COALESCE(SUM(added_qty), 0) AS added
+                            FROM expense_log
+                            GROUP BY ing_id
+                        """;
+                try (Statement stmt = conn.createStatement();
+                        ResultSet rs = stmt.executeQuery(addSql)) {
+                    while (rs.next()) {
+                        try (PreparedStatement ps = conn.prepareStatement(
+                                "UPDATE ingredients SET stock = MAX(0, stock + ?) WHERE ing_id = ?")) {
+                            ps.setInt(1, rs.getInt("added"));
+                            ps.setInt(2, rs.getInt("ing_id"));
+                            ps.executeUpdate();
+                        }
+                    }
+                }
+                conn.commit();
+            } catch (SQLException ex) {
+                conn.rollback();
+                throw ex;
+            }
+        }
+    }
+
+    /**
+     * GASから取得した全12シートのデータをローカルDBへ上書き反映し、現金残高と材料在庫を復元する
+     */
+    public static void applySyncedData(Map<String, List<List<String>>> sheets) throws SQLException {
+        initTables();
+        try (Connection conn = getConnection()) {
+            conn.setAutoCommit(false);
+            try (Statement stmt = conn.createStatement()) {
+                String[] tables = {
+                        "config", "staff", "menu", "ingredients", "menu_ingredients",
+                        "initial_cash_drawer", "cash_transactions", "sales", "sale_items",
+                        "exchange_log", "expense_log", "shift_check_log"
+                };
+                for (String t : tables) {
+                    stmt.execute("DELETE FROM " + t);
+                }
+
+                for (List<String> r : sheets.getOrDefault("config", List.of())) {
+                    if (r.size() >= 2)
+                        execInsert(conn, "INSERT INTO config VALUES(?,?)", r.get(0), r.get(1));
+                }
+                for (List<String> r : sheets.getOrDefault("staff", List.of())) {
+                    if (r.size() >= 2)
+                        execInsert(conn, "INSERT INTO staff VALUES(?,?)", r.get(0), r.get(1));
+                }
+                for (List<String> r : sheets.getOrDefault("menu", List.of())) {
+                    if (r.size() >= 4)
+                        execInsert(conn, "INSERT INTO menu VALUES(?,?,?,?)",
+                                parseIntSafe(r.get(0)), r.get(1), parseIntSafe(r.get(2)), parseIntSafe(r.get(3)));
+                }
+                for (List<String> r : sheets.getOrDefault("ingredients", List.of())) {
+                    if (r.size() >= 4)
+                        execInsert(conn, "INSERT INTO ingredients VALUES(?,?,?,?)",
+                                parseIntSafe(r.get(0)), r.get(1), parseIntSafe(r.get(2)), parseIntSafe(r.get(3)));
+                }
+                for (List<String> r : sheets.getOrDefault("menu_ingredients", List.of())) {
+                    if (r.size() >= 3)
+                        execInsert(conn, "INSERT INTO menu_ingredients VALUES(?,?,?)",
+                                parseIntSafe(r.get(0)), parseIntSafe(r.get(1)), parseIntSafe(r.get(2)));
+                }
+                for (List<String> r : sheets.getOrDefault("initial_cash_drawer", List.of())) {
+                    if (r.size() >= 2)
+                        execInsert(conn, "INSERT INTO initial_cash_drawer VALUES(?,?)",
+                                parseIntSafe(r.get(0)), parseIntSafe(r.get(1)));
+                }
+                for (List<String> r : sheets.getOrDefault("cash_transactions", List.of())) {
+                    if (r.size() >= 11)
+                        execInsert(conn, "INSERT INTO cash_transactions VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                                r.get(0), r.get(1), r.get(2),
+                                parseIntSafe(r.get(3)), parseIntSafe(r.get(4)), parseIntSafe(r.get(5)),
+                                parseIntSafe(r.get(6)), parseIntSafe(r.get(7)), parseIntSafe(r.get(8)),
+                                parseIntSafe(r.get(9)), parseIntSafe(r.get(10)));
+                }
+                for (List<String> r : sheets.getOrDefault("sales", List.of())) {
+                    if (r.size() >= 6)
+                        execInsert(conn, "INSERT INTO sales VALUES(?,?,?,?,?,?)",
+                                r.get(0), r.get(1), parseIntSafe(r.get(2)), r.get(3), r.get(4), r.get(5));
+                }
+                for (List<String> r : sheets.getOrDefault("sale_items", List.of())) {
+                    if (r.size() >= 4)
+                        execInsert(conn, "INSERT INTO sale_items VALUES(?,?,?,?)",
+                                r.get(0), parseIntSafe(r.get(1)), parseIntSafe(r.get(2)), parseIntSafe(r.get(3)));
+                }
+                for (List<String> r : sheets.getOrDefault("exchange_log", List.of())) {
+                    if (r.size() >= 6)
+                        execInsert(conn, "INSERT INTO exchange_log VALUES(?,?,?,?,?,?)",
+                                r.get(0), r.get(1), r.get(2), r.get(3), parseIntSafe(r.get(4)), r.get(5));
+                }
+                for (List<String> r : sheets.getOrDefault("expense_log", List.of())) {
+                    if (r.size() >= 7)
+                        execInsert(conn, "INSERT INTO expense_log VALUES(?,?,?,?,?,?,?)",
+                                r.get(0), r.get(1), parseIntSafe(r.get(2)), r.get(3),
+                                parseIntSafe(r.get(4)), parseIntSafe(r.get(5)), r.get(6));
+                }
+                for (List<String> r : sheets.getOrDefault("shift_check_log", List.of())) {
+                    if (r.size() >= 8)
+                        execInsert(conn, "INSERT INTO shift_check_log VALUES(?,?,?,?,?,?,?,?)",
+                                r.get(0), r.get(1), r.get(2), r.get(3),
+                                parseIntSafe(r.get(4)), parseIntSafe(r.get(5)), parseIntSafe(r.get(6)), r.get(7));
+                }
+
+                conn.commit();
+            } catch (SQLException ex) {
+                conn.rollback();
+                throw ex;
+            }
+        }
+        // ログから現金残高と材料在庫を復元
+        recalculateCashDrawerFromLogs();
+        recalculateIngredientsFromLogs();
+    }
+
+    private static void execInsert(Connection conn, String sql, Object... params) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (int i = 0; i < params.length; i++) {
+                ps.setObject(i + 1, params[i]);
+            }
+            ps.executeUpdate();
+        }
+    }
+
+    private static int parseIntSafe(String s) {
+        if (s == null || s.trim().isEmpty())
+            return 0;
+        try {
+            return Integer.parseInt(s.trim());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
     public static Map<Integer, Integer> getCashDrawer() {
         Map<Integer, Integer> map = new LinkedHashMap<>();
-        for (int d : DENOMINATIONS) map.put(d, 0);
+        for (int d : DENOMINATIONS)
+            map.put(d, 0);
 
         String sql = "SELECT denomination, count FROM cash_drawer ORDER BY denomination DESC";
         try (Connection conn = getConnection();
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery(sql)) {
+                Statement stmt = conn.createStatement();
+                ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {
                 map.put(rs.getInt("denomination"), rs.getInt("count"));
             }
@@ -648,14 +833,17 @@ public class DatabaseManager {
         String saleId = generateId("SL");
         String safeStaffId = (staffId == null || staffId.isEmpty()) ? "S00" : staffId;
 
+        String receivedTxId;
+        String changeTxId = null;
+        List<List<Object>> saleItemRows = new ArrayList<>();
+
         try (Connection conn = getConnection()) {
             conn.setAutoCommit(false);
             try {
                 // 1. 受取金を「金銭受払ログ」に登録（プラス値）
-                String receivedTxId = insertCashTransaction(conn, now, "売上受取", receivedCash);
+                receivedTxId = insertCashTransaction(conn, now, "売上受取", receivedCash);
 
                 // 2. お釣りがある場合はマイナス値に変換して「金銭受払ログ」に登録
-                String changeTxId = null;
                 if (changeAmount > 0 && returnMap != null) {
                     Map<Integer, Integer> negativeReturn = new LinkedHashMap<>();
                     for (int d : DENOMINATIONS) {
@@ -666,9 +854,9 @@ public class DatabaseManager {
 
                 // 3. 売上ログ（sales）に登録
                 String saleSql = """
-                    INSERT INTO sales(sale_id, created_at, total_amount, received_tx_id, change_tx_id, staff_id)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                """;
+                            INSERT INTO sales(sale_id, created_at, total_amount, received_tx_id, change_tx_id, staff_id)
+                            VALUES (?, ?, ?, ?, ?, ?)
+                        """;
                 try (PreparedStatement ps = conn.prepareStatement(saleSql)) {
                     ps.setString(1, saleId);
                     ps.setString(2, now);
@@ -683,17 +871,23 @@ public class DatabaseManager {
                 for (Map.Entry<Integer, Integer> entry : cart.entrySet()) {
                     int itemId = entry.getKey();
                     int qty = entry.getValue();
-                    if (qty <= 0) continue;
+                    if (qty <= 0)
+                        continue;
 
                     int price = getMenuPrice(conn, itemId);
+                    int subtotal = price * qty;
+
                     try (PreparedStatement ps = conn.prepareStatement(
                             "INSERT INTO sale_items(sale_id, item_id, quantity, subtotal) VALUES(?, ?, ?, ?)")) {
                         ps.setString(1, saleId);
                         ps.setInt(2, itemId);
                         ps.setInt(3, qty);
-                        ps.setInt(4, price * qty);
+                        ps.setInt(4, subtotal);
                         ps.executeUpdate();
                     }
+
+                    // GAS送信用の明細行をリストに溜める
+                    saleItemRows.add(List.of(saleId, itemId, qty, subtotal));
 
                     // レシピに応じて材料を減算
                     try (PreparedStatement psIng = conn.prepareStatement(
@@ -735,13 +929,27 @@ public class DatabaseManager {
                 throw ex;
             }
         }
+
+        // 6. DB確定後にGASへ非同期送信
+        GasSyncManager.appendRowsAsync("sales", List.of(List.of(
+                saleId,
+                now,
+                totalAmount,
+                receivedTxId,
+                changeTxId == null ? "" : changeTxId,
+                safeStaffId)));
+
+        if (!saleItemRows.isEmpty()) {
+            GasSyncManager.appendRowsAsync("sale_items", saleItemRows);
+        }
     }
 
     private static int getMenuPrice(Connection conn, int itemId) throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement("SELECT price FROM menu WHERE item_id = ?")) {
             ps.setInt(1, itemId);
             try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) return rs.getInt("price");
+                if (rs.next())
+                    return rs.getInt("price");
             }
         }
         return 0;
@@ -783,7 +991,8 @@ public class DatabaseManager {
             }
         }
 
-        if (!hasIn && !hasOut) return; // 変更なし
+        if (!hasIn && !hasOut)
+            return; // 変更なし
 
         try (Connection conn = getConnection()) {
             conn.setAutoCommit(false);
@@ -792,9 +1001,9 @@ public class DatabaseManager {
                 String outTxId = hasOut ? insertCashTransaction(conn, now, "両替出", outDelta) : null;
 
                 String exSql = """
-                    INSERT INTO exchange_log(exchange_id, created_at, in_tx_id, out_tx_id, diff_amount, staff_id)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                """;
+                            INSERT INTO exchange_log(exchange_id, created_at, in_tx_id, out_tx_id, diff_amount, staff_id)
+                            VALUES (?, ?, ?, ?, ?, ?)
+                        """;
                 try (PreparedStatement ps = conn.prepareStatement(exSql)) {
                     ps.setString(1, exchangeId);
                     ps.setString(2, now);
@@ -815,6 +1024,9 @@ public class DatabaseManager {
                 }
 
                 conn.commit();
+                GasSyncManager.appendRowsAsync("exchange_log", List.of(List.of(
+                        exchangeId, now, inTxId == null ? "" : inTxId, outTxId == null ? "" : outTxId, diffAmount,
+                        safeStaff)));
             } catch (SQLException ex) {
                 conn.rollback();
                 throw ex;
@@ -826,8 +1038,8 @@ public class DatabaseManager {
         List<String> logs = new ArrayList<>();
         String sql = "SELECT created_at, staff_id, diff_amount, exchange_id FROM exchange_log ORDER BY created_at DESC LIMIT 30";
         try (Connection conn = getConnection();
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery(sql)) {
+                Statement stmt = conn.createStatement();
+                ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {
                 String staffId = rs.getString("staff_id");
                 String staffName = getStaffNameById(staffId);
@@ -873,7 +1085,8 @@ public class DatabaseManager {
                 try (PreparedStatement ps = conn.prepareStatement("SELECT name FROM ingredients WHERE ing_id = ?")) {
                     ps.setInt(1, ingId);
                     try (ResultSet rs = ps.executeQuery()) {
-                        if (rs.next()) ingName = rs.getString("name");
+                        if (rs.next())
+                            ingName = rs.getString("name");
                     }
                 }
 
@@ -887,9 +1100,9 @@ public class DatabaseManager {
                 // 補充または追加費用が発生した場合に経費ログへ記録
                 if (addedQty > 0 || costAmount > 0) {
                     String expSql = """
-                        INSERT INTO expense_log(expense_id, created_at, ing_id, ing_name, added_qty, cost_amount, staff_id)
-                        VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """;
+                                INSERT INTO expense_log(expense_id, created_at, ing_id, ing_name, added_qty, cost_amount, staff_id)
+                                VALUES (?, ?, ?, ?, ?, ?, ?)
+                            """;
                     try (PreparedStatement ps = conn.prepareStatement(expSql)) {
                         ps.setString(1, expenseId);
                         ps.setString(2, now);
@@ -903,6 +1116,10 @@ public class DatabaseManager {
                 }
 
                 conn.commit();
+                if (addedQty > 0 || costAmount > 0) {
+                    GasSyncManager.appendRowsAsync("expense_log", List.of(List.of(
+                            expenseId, now, ingId, ingName, addedQty, costAmount, safeStaff)));
+                }
             } catch (SQLException ex) {
                 conn.rollback();
                 throw ex;
@@ -916,9 +1133,10 @@ public class DatabaseManager {
     public static int getTotalAdditionalExpense() {
         String sql = "SELECT COALESCE(SUM(cost_amount), 0) AS total FROM expense_log";
         try (Connection conn = getConnection();
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery(sql)) {
-            if (rs.next()) return rs.getInt("total");
+                Statement stmt = conn.createStatement();
+                ResultSet rs = stmt.executeQuery(sql)) {
+            if (rs.next())
+                return rs.getInt("total");
         } catch (SQLException e) {
             e.printStackTrace();
         }
@@ -933,12 +1151,38 @@ public class DatabaseManager {
         return initialCost + getTotalAdditionalExpense();
     }
 
+    /**
+     * 直近の材料補充・追加費用履歴を取得する
+     */
+    public static List<String> getExpenseLogs() {
+        List<String> logs = new ArrayList<>();
+        String sql = "SELECT created_at, ing_name, added_qty, cost_amount, staff_id FROM expense_log ORDER BY created_at DESC LIMIT 30";
+        try (Connection conn = getConnection();
+                Statement stmt = conn.createStatement();
+                ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                String staffName = getStaffNameById(rs.getString("staff_id"));
+                String ingName = rs.getString("ing_name");
+                int qty = rs.getInt("added_qty");
+                int cost = rs.getInt("cost_amount");
+                logs.add(rs.getString("created_at")
+                        + " | " + ingName + "（+" + qty + "）"
+                        + " | 追加費用: " + cost + "円"
+                        + " | 担当: " + staffName);
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return logs;
+    }
+
     public static int getTotalSalesAmount() {
         String sql = "SELECT COALESCE(SUM(total_amount), 0) AS total FROM sales";
         try (Connection conn = getConnection();
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery(sql)) {
-            if (rs.next()) return rs.getInt("total");
+                Statement stmt = conn.createStatement();
+                ResultSet rs = stmt.executeQuery(sql)) {
+            if (rs.next())
+                return rs.getInt("total");
         } catch (SQLException e) {
             e.printStackTrace();
         }
@@ -961,10 +1205,10 @@ public class DatabaseManager {
         int diff = actualTotal - expectedTotal;
 
         String sql = """
-            INSERT INTO shift_check_log
-            (check_id, created_at, old_staff_id, new_staff_id, expected_total, actual_total, diff_amount, note)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """;
+                    INSERT INTO shift_check_log
+                    (check_id, created_at, old_staff_id, new_staff_id, expected_total, actual_total, diff_amount, note)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """;
         try (Connection conn = getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, checkId);
             ps.setString(2, now);
@@ -975,6 +1219,9 @@ public class DatabaseManager {
             ps.setInt(7, diff);
             ps.setString(8, note == null ? "" : note);
             ps.executeUpdate();
+            GasSyncManager.appendRowsAsync("shift_check_log", List.of(List.of(
+                    checkId, now, oldStaffId == null ? "S00" : oldStaffId, newStaffId == null ? "S00" : newStaffId,
+                    expectedTotal, actualTotal, diff, note == null ? "" : note)));
         }
     }
 
@@ -986,8 +1233,8 @@ public class DatabaseManager {
         List<MenuItem> list = new ArrayList<>();
         String sql = "SELECT item_id, name, price, is_sold_out FROM menu ORDER BY item_id";
         try (Connection conn = getConnection();
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery(sql)) {
+                Statement stmt = conn.createStatement();
+                ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {
                 int itemId = rs.getInt("item_id");
                 String name = rs.getString("name");
@@ -1004,11 +1251,11 @@ public class DatabaseManager {
 
     private static boolean checkMenuLowStock(Connection conn, int itemId) throws SQLException {
         String sql = """
-            SELECT i.stock, i.low_stock_threshold
-            FROM menu_ingredients mi
-            JOIN ingredients i ON mi.ing_id = i.ing_id
-            WHERE mi.item_id = ?
-        """;
+                    SELECT i.stock, i.low_stock_threshold
+                    FROM menu_ingredients mi
+                    JOIN ingredients i ON mi.ing_id = i.ing_id
+                    WHERE mi.item_id = ?
+                """;
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, itemId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -1026,8 +1273,8 @@ public class DatabaseManager {
         List<IngredientItem> list = new ArrayList<>();
         String sql = "SELECT ing_id, name, stock, low_stock_threshold FROM ingredients ORDER BY ing_id";
         try (Connection conn = getConnection();
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery(sql)) {
+                Statement stmt = conn.createStatement();
+                ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {
                 list.add(new IngredientItem(
                         rs.getInt("ing_id"),
@@ -1055,6 +1302,7 @@ public class DatabaseManager {
             ps.setInt(1, status);
             ps.setInt(2, itemId);
             ps.executeUpdate();
+            GasSyncManager.updateSoldOutAsync(itemId, status);
         } catch (SQLException e) {
             e.printStackTrace();
         }
