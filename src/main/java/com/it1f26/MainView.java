@@ -74,14 +74,6 @@ public class MainView {
         profitRemainLabel = new Label("黒字まであと：計算中...");
         profitRemainLabel.setStyle("-fx-font-size: 18px; -fx-font-weight: bold;");
 
-//        VBox leftBox = new VBox(8, targetRemainLabel, profitRemainLabel);
-        /*leftBox.setPadding(new Insets(12, 16, 12, 16));
-        leftBox.setStyle(
-                "-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;");*/
-
-        currentProfitLabel = new Label("現在の収支：0円");
-        currentProfitLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
-
         currentSalesLabel = new Label("現在の売上：0円");
         currentSalesLabel.setStyle("-fx-font-size: 22px; -fx-font-weight: bold; -fx-text-fill: #1E88E5;");
         currentSalesLabel.setAlignment(Pos.CENTER_RIGHT);
