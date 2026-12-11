@@ -238,7 +238,7 @@ public class ModalOverlayManager extends StackPane {
         field.setPrefWidth(fieldWidth);
         field.setMaxWidth(fieldWidth);
         field.setAlignment(Pos.CENTER);
-        field.setStyle("-fx-font-size: 16px; -fx-font-weight: bold; -fx-padding: 6 2;");
+        field.setStyle("-fx-font-size: 32px; -fx-font-weight: bold; -fx-padding: 6 2;");
 
         // 半角数字かつ最大5桁（99,999まで）に制限して桁あふれを防止
         field.setTextFormatter(new TextFormatter<>(change -> {

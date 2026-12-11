@@ -115,7 +115,7 @@ public class CheckoutDialog {
             cell.setStyle("-fx-border-color: #E0E0E0; -fx-border-radius: 6;");
 
             Label dLabel = new Label(denom + "円");
-            dLabel.setStyle("-fx-font-weight: bold;");
+            dLabel.setStyle("-fx-font-size: 18px;-fx-font-weight: bold;");
 
             int initialCount = receivedCash.getOrDefault(denom, 0);
             HBox stepper = ModalOverlayManager.createNumberStepper(initialCount, 60, newCount -> {

@@ -53,8 +53,8 @@ public class MainView {
         menuContainer = new HBox(20); // カード間の隙間20px
         menuContainer.setPadding(new Insets(20));
         menuContainer.setFillHeight(false); // ← 1. カードを縦に引き伸ばさない
-        menuContainer.setAlignment(Pos.CENTER); // ← 2. 縦方向の真ん中に配置する
-        root.setCenter(menuContainer);
+        menuContainer.setAlignment(Pos.BOTTOM_CENTER); // ← 2. 縦方向の真ん中に配置する
+        root.setCenter(menuContainer);  
 
         // 3. 下部エリア（所持紙幣・硬貨表 ＋ 精算に進むボタン）
         root.setBottom(createBottomArea());
@@ -69,24 +69,25 @@ public class MainView {
 
     private HBox createTopArea() {
         targetRemainLabel = new Label("目標売上まであと：計算中...");
-        targetRemainLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
+        targetRemainLabel.setStyle("-fx-font-size: 18px; -fx-font-weight: bold;");
 
         profitRemainLabel = new Label("黒字まであと：計算中...");
-        profitRemainLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
+        profitRemainLabel.setStyle("-fx-font-size: 18px; -fx-font-weight: bold;");
 
-        VBox leftBox = new VBox(8, targetRemainLabel, profitRemainLabel);
-        leftBox.setPadding(new Insets(12, 16, 12, 16));
+//        VBox leftBox = new VBox(8, targetRemainLabel, profitRemainLabel);
+        /*leftBox.setPadding(new Insets(12, 16, 12, 16));
         leftBox.setStyle(
-                "-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;");
+                "-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;");*/
 
         currentProfitLabel = new Label("現在の収支：0円");
         currentProfitLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
 
         currentSalesLabel = new Label("現在の売上：0円");
-        currentSalesLabel.setStyle("-fx-font-size: 18px; -fx-font-weight: bold; -fx-text-fill: #1E88E5;");
+        currentSalesLabel.setStyle("-fx-font-size: 22px; -fx-font-weight: bold; -fx-text-fill: #1E88E5;");
+        currentSalesLabel.setAlignment(Pos.CENTER_RIGHT);
 
-        VBox rightBox = new VBox(8, currentProfitLabel, currentSalesLabel);
-        rightBox.setAlignment(Pos.CENTER_RIGHT);
+        VBox rightBox = new VBox(8,currentSalesLabel, targetRemainLabel,profitRemainLabel);
+        rightBox.setAlignment(Pos.CENTER_LEFT);
         rightBox.setPadding(new Insets(12, 16, 12, 16));
         rightBox.setStyle(
                 "-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;");
@@ -104,18 +105,18 @@ public class MainView {
 
         // topBox.getChildren().addAll(..., currentStaffLabel, handoverBtn); のように配置
 
-        VBox staffBox = new VBox(6, currentStaffLabel, handoverBtn);
+        HBox staffBox = new HBox(10, handoverBtn, currentStaffLabel);
         staffBox.setAlignment(Pos.CENTER);
-        staffBox.setPadding(new Insets(10, 16, 10, 16));
+        staffBox.setPadding(new Insets(2, 4, 2, 4));
         staffBox.setStyle(
                 "-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;");
 
         Region leftSpacer = new Region();
         Region rightSpacer = new Region();
-        HBox.setHgrow(leftSpacer, Priority.ALWAYS);
+    //    HBox.setHgrow(leftSpacer, Priority.ALWAYS);
         HBox.setHgrow(rightSpacer, Priority.ALWAYS);
 
-        return new HBox(16, leftBox, leftSpacer, staffBox, rightSpacer, rightBox);
+        return new HBox(16,  leftSpacer, staffBox, rightSpacer, rightBox);
     }
 
     /**
