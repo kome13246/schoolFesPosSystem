@@ -23,7 +23,10 @@ public class AdminDialog {
 
     private static final int[] DENOMINATIONS = { 10000, 5000, 1000, 500, 100, 50, 10 };
 
-    public void show(ModalOverlayManager overlayManager, Runnable onUpdated) {
+    private String currentStaffName;
+    private String currentStaffId;
+
+    public void show(ModalOverlayManager overlayManager, String staffId, String staffName, Runnable onUpdated) {
         TabPane tabPane = new TabPane();
         tabPane.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
 
@@ -83,7 +86,7 @@ public class AdminDialog {
 
             Button plus1Btn = new Button("+1");
             plus1Btn.setOnAction(e -> {
-                DatabaseManager.addIngredientStock(ing.ingId, 1);
+                DatabaseManager.addIngredientStock(ing.ingId, 1, currentStaffId);
                 currentStock[0]++;
                 stockLabel.setText("残り：" + currentStock[0]);
             });
@@ -172,8 +175,8 @@ public class AdminDialog {
         Label staffLabel = new Label("両替を行った人（必須）：");
         staffLabel.setStyle("-fx-font-size: 14px; -fx-font-weight: bold;");
 
-        TextField staffField = new TextField();
-        staffField.setPromptText("例：山田（レジ担当）");
+        TextField staffField = new TextField(currentStaffName); // 現在の会計係を初期セット（別人が両替する場合は書き換え可）
+        staffField.setPromptText("両替を行った人の氏名");
         staffField.setPrefWidth(220);
 
         HBox staffBox = new HBox(10, staffLabel, staffField);
@@ -204,7 +207,7 @@ public class AdminDialog {
             Label dLabel = new Label(denom + "円");
             dLabel.setStyle("-fx-font-weight: bold;");
 
-int initialCount = editingDrawer.getOrDefault(denom, 0);
+            int initialCount = editingDrawer.getOrDefault(denom, 0);
             HBox stepper = ModalOverlayManager.createNumberStepper(initialCount, 54, newCount -> {
                 editingDrawer.put(denom, newCount);
                 updateDiffLabel(initialTotal[0], editingDrawer, afterLabel);
@@ -236,7 +239,9 @@ int initialCount = editingDrawer.getOrDefault(denom, 0);
             }
 
             try {
-                DatabaseManager.updateCashDrawer(editingDrawer, staffName);
+                // 入力された名前から staff_id を取得（未登録の別人なら自動登録）
+                DatabaseManager.StaffMember execStaff = DatabaseManager.findOrCreateStaff(staffName);
+                DatabaseManager.updateCashDrawer(editingDrawer, execStaff.staffId);
 
                 // 確定後の状態を基準に更新し、履歴リストを再読み込み
                 initialTotal[0] = calcTotal(editingDrawer);
@@ -246,7 +251,7 @@ int initialCount = editingDrawer.getOrDefault(denom, 0);
 
                 Alert ok = new Alert(Alert.AlertType.INFORMATION);
                 ok.setTitle("記録完了");
-                ok.setHeaderText("担当者「" + staffName + "」の両替記録を保存しました！");
+                ok.setHeaderText("担当者「" + execStaff.name + "」の両替記録を保存しました！");
                 ok.showAndWait();
             } catch (SQLException ex) {
                 Alert err = new Alert(Alert.AlertType.ERROR);
@@ -255,7 +260,6 @@ int initialCount = editingDrawer.getOrDefault(denom, 0);
                 err.showAndWait();
             }
         });
-
         container.getChildren().addAll(staffBox, beforeLabel, afterLabel, grid, saveBtn, historyTitle, historyList);
         return container;
     }
