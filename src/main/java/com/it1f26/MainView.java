@@ -173,31 +173,50 @@ public class MainView {
      * 「CSVから初期化」ボタン押下時の処理
      */
     private void handleResetFromCsv() {
-        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
-        confirm.setTitle("データの初期化確認");
-        confirm.setHeaderText("すべての売上・在庫データを消去して、CSVの初期値に戻しますか？");
-        confirm.setContentText("※現在の売上履歴はすべて削除され、init_data フォルダ内のCSV内容で上書きされます。");
+        VBox body = new VBox(14);
+        body.setAlignment(Pos.CENTER_LEFT);
 
-        Optional<ButtonType> result = confirm.showAndWait();
-        if (result.isPresent() && result.get() == ButtonType.OK) {
-            try {
-                DatabaseManager.resetAndLoadFromCsv();
-                cart.clear();
-                refreshData();
+        Label warnLabel = new Label("すべての売上・在庫データを消去して、CSVの初期値に戻します。\n実行するには管理者パスワードを入力してください。");
+        warnLabel.setStyle("-fx-font-size: 14px; -fx-text-fill: #334155;");
 
-                Alert done = new Alert(Alert.AlertType.INFORMATION);
-                done.setTitle("初期化完了");
-                done.setHeaderText("CSVからの初期データ読み込みが完了しました！");
-                done.showAndWait();
-            } catch (Exception ex) {
-                ex.printStackTrace();
-                Alert err = new Alert(Alert.AlertType.ERROR);
-                err.setTitle("読み込みエラー");
-                err.setHeaderText("CSVファイルの読み込みに失敗しました");
-                err.setContentText(ex.getMessage());
-                err.showAndWait();
-            }
-        }
+        javafx.scene.control.PasswordField passField = new javafx.scene.control.PasswordField();
+        passField.setPromptText("パスワードを入力");
+        passField.setStyle("-fx-font-size: 16px; -fx-padding: 10;");
+
+        Label errorLabel = new Label();
+        errorLabel.setStyle("-fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: #DC2626;");
+
+        body.getChildren().addAll(warnLabel, passField, errorLabel);
+
+        overlayManager.showModal(
+                "データ初期化の認証",
+                body,
+                "キャンセル", () -> overlayManager.closeModal(),
+                "初期化を実行", () -> {
+                    // config.csv の admin_password（未設定時は "1234"）と照合
+                    String expectedPass = String.valueOf(DatabaseManager.getConfigInt("admin_password", 1234));
+                    if (!expectedPass.equals(passField.getText())) {
+                        errorLabel.setText("※パスワードが違います");
+                        passField.clear();
+                        return;
+                    }
+
+                    try {
+                        DatabaseManager.resetAndLoadFromCsv();
+                        cart.clear();
+                        refreshData();
+                        overlayManager.closeModal();
+
+                        Alert done = new Alert(Alert.AlertType.INFORMATION);
+                        done.setTitle("初期化完了");
+                        done.setHeaderText("CSVからの初期データ読み込みが完了しました！");
+                        done.showAndWait();
+                    } catch (Exception ex) {
+                        ex.printStackTrace();
+                        errorLabel.setText("読み込みエラー: " + ex.getMessage());
+                    }
+                },
+                540, 360);
     }
 
     /**
@@ -211,6 +230,7 @@ public class MainView {
         for (Map.Entry<Integer, Integer> entry : drawer.entrySet()) {
             int denom = entry.getKey();
             int count = entry.getValue();
+            if (denom >= 5000 && count == 0) continue; // 5000円以上は0枚なら非表示
 
             Label denomLabel = new Label(denom + "円");
             denomLabel.setStyle("-fx-font-weight: bold; -fx-text-fill: #555555;");
@@ -310,35 +330,14 @@ public class MainView {
         priceLabel.setMaxWidth(Double.MAX_VALUE);
         priceLabel.setAlignment(Pos.TOP_CENTER);
 
-        int currentQty = cart.getOrDefault(item.itemId, 0);
-        Label qtyLabel = new Label(String.valueOf(currentQty));
-        qtyLabel.setStyle("-fx-font-size: 40px; -fx-font-weight: bold; -fx-min-width: 30; -fx-alignment: center;");
-
-        Button minusBtn = new Button("－");
-        minusBtn.setStyle("-fx-font-size: 14px; -fx-min-width: 36; -fx-min-height: 36;");
-        minusBtn.setOnAction(e -> {
-            int q = cart.getOrDefault(item.itemId, 0);
-            if (q > 0) {
-                cart.put(item.itemId, q - 1);
-                qtyLabel.setText(String.valueOf(q - 1));
-                updateCartTotal(); // カート合計を更新
-            }
-        });
-
-        Button plusBtn = new Button("＋");
-        plusBtn.setStyle("-fx-font-size: 14px; -fx-min-width: 36; -fx-min-height: 36;");
-        plusBtn.setOnAction(e -> {
-            int q = cart.getOrDefault(item.itemId, 0);
-            cart.put(item.itemId, q + 1);
-            qtyLabel.setText(String.valueOf(q + 1));
-            updateCartTotal(); // カート合計を更新
-        });
-
         Label warningLabel = new Label(item.isLowStock && !item.isSoldOut ? "＊材料に注意" : "");
         warningLabel.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #D32F2F;");
 
-        HBox qtyBox = new HBox(12, minusBtn, qtyLabel, plusBtn);
-        qtyBox.setAlignment(Pos.CENTER);
+        int currentQty = cart.getOrDefault(item.itemId, 0);
+        HBox qtyBox = ModalOverlayManager.createNumberStepper(currentQty, 64, newQty -> {
+            cart.put(item.itemId, newQty);
+            updateCartTotal();
+        });
 
         Button soldOutBtn = new Button(item.isSoldOut ? "売切済" : "売切");
         soldOutBtn.setMaxWidth(Double.MAX_VALUE);
@@ -359,15 +358,13 @@ public class MainView {
         });
 
         if (item.isSoldOut) {
-            minusBtn.setDisable(true);
-            plusBtn.setDisable(true);
+            qtyBox.setDisable(true);
             soldOutBtn.setDisable(true);
         }
 
         card.getChildren().addAll(nameLabel, priceLabel, warningLabel, qtyBox, soldOutBtn);
         return card;
     }
-
     // ※先頭にあった TARGET_SALES / INITIAL_COST / AVG_PRICE の3行は削除します
 
     public void refreshData() {
