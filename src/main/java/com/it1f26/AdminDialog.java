@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Map;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -19,18 +18,12 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
-import javafx.stage.Modality;
-import javafx.stage.Stage;
 
 public class AdminDialog {
 
-    private static final int[] DENOMINATIONS = {10000, 5000, 1000, 500, 100, 50, 10};
+    private static final int[] DENOMINATIONS = { 10000, 5000, 1000, 500, 100, 50, 10 };
 
-    public void show(Runnable onUpdated) {
-        Stage dialog = new Stage();
-        dialog.initModality(Modality.APPLICATION_MODAL);
-        dialog.setTitle("管理メニュー（在庫補充・売切解除・両替）");
-
+    public void show(ModalOverlayManager overlayManager, Runnable onUpdated) {
         TabPane tabPane = new TabPane();
         tabPane.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
 
@@ -40,24 +33,17 @@ public class AdminDialog {
 
         tabPane.getTabs().addAll(stockTab, soldOutTab, cashTab);
 
-        Button closeBtn = new Button("閉じる（メイン画面に反映）");
-        closeBtn.setStyle("-fx-background-color: #455A64; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20 10 20;");
-        closeBtn.setOnAction(e -> {
-            onUpdated.run();
-            dialog.close();
-        });
-
-        HBox bottomBar = new HBox(closeBtn);
-        bottomBar.setAlignment(Pos.CENTER_RIGHT);
-        bottomBar.setPadding(new Insets(12, 16, 12, 16));
-
-        VBox root = new VBox(tabPane, bottomBar);
-        VBox.setVgrow(tabPane, Priority.ALWAYS);
-        root.setStyle("-fx-background-color: #F4F6F9;");
-
-        dialog.setOnCloseRequest(e -> onUpdated.run());
-        dialog.setScene(new Scene(root, 700, 560));
-        dialog.showAndWait();
+        overlayManager.showModal(
+                "店舗管理（売切・在庫補充・両替）",
+                tabPane,
+                "メイン画面に戻る", () -> {
+                    if (onUpdated != null) {
+                        onUpdated.run();
+                    }
+                    overlayManager.closeModal();
+                },
+                null, null,
+                900, 680);
     }
 
     private VBox createStockTabContent() {
@@ -73,7 +59,8 @@ public class AdminDialog {
             HBox row = new HBox(12);
             row.setAlignment(Pos.CENTER_LEFT);
             row.setPadding(new Insets(12, 16, 12, 16));
-            row.setStyle("-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;");
+            row.setStyle(
+                    "-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;");
 
             Label nameLabel = new Label(ing.name);
             nameLabel.setStyle("-fx-font-size: 15px; -fx-font-weight: bold;");
@@ -81,7 +68,7 @@ public class AdminDialog {
             Region spacer = new Region();
             HBox.setHgrow(spacer, Priority.ALWAYS);
 
-            final int[] currentStock = {ing.stock};
+            final int[] currentStock = { ing.stock };
             Label stockLabel = new Label("残り：" + currentStock[0]);
             stockLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold; -fx-min-width: 90;");
 
@@ -129,7 +116,8 @@ public class AdminDialog {
             HBox row = new HBox(12);
             row.setAlignment(Pos.CENTER_LEFT);
             row.setPadding(new Insets(12, 16, 12, 16));
-            row.setStyle("-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;");
+            row.setStyle(
+                    "-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;");
 
             Label nameLabel = new Label(item.name + "（" + item.price + "円）");
             nameLabel.setStyle("-fx-font-size: 15px; -fx-font-weight: bold;");
@@ -137,7 +125,7 @@ public class AdminDialog {
             Region spacer = new Region();
             HBox.setHgrow(spacer, Priority.ALWAYS);
 
-            final boolean[] soldOut = {item.isSoldOut};
+            final boolean[] soldOut = { item.isSoldOut };
             Label statusLabel = new Label(soldOut[0] ? "現在：売切済" : "現在：販売中");
             statusLabel.setStyle(soldOut[0]
                     ? "-fx-font-weight: bold; -fx-text-fill: #C62828;"
@@ -194,7 +182,7 @@ public class AdminDialog {
         Map<Integer, Integer> initialDrawer = DatabaseManager.getCashDrawer();
         Map<Integer, Integer> editingDrawer = new LinkedHashMap<>(initialDrawer);
 
-        final int[] initialTotal = {calcTotal(initialDrawer)};
+        final int[] initialTotal = { calcTotal(initialDrawer) };
         Label beforeLabel = new Label("変更前のレジ内合計：" + initialTotal[0] + "円");
         beforeLabel.setStyle("-fx-font-size: 13px; -fx-font-weight: bold;");
 
@@ -210,7 +198,8 @@ public class AdminDialog {
             VBox cell = new VBox(4);
             cell.setAlignment(Pos.CENTER);
             cell.setPadding(new Insets(6));
-            cell.setStyle("-fx-background-color: white; -fx-border-color: #DCE1E7; -fx-border-radius: 6; -fx-background-radius: 6;");
+            cell.setStyle(
+                    "-fx-background-color: white; -fx-border-color: #DCE1E7; -fx-border-radius: 6; -fx-background-radius: 6;");
 
             Label dLabel = new Label(denom + "円");
             dLabel.setStyle("-fx-font-weight: bold;");
@@ -251,7 +240,8 @@ public class AdminDialog {
         historyList.getItems().setAll(DatabaseManager.getExchangeLogs());
 
         Button saveBtn = new Button("この内容で両替・現金更新を確定する");
-        saveBtn.setStyle("-fx-background-color: #1E88E5; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 8 18 8 18;");
+        saveBtn.setStyle(
+                "-fx-background-color: #1E88E5; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 8 18 8 18;");
         saveBtn.setOnAction(e -> {
             String staffName = staffField.getText().trim();
             if (staffName.isEmpty()) {
