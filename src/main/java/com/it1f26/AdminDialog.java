@@ -18,13 +18,13 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.scene.control.TextFormatter;
 
 public class AdminDialog {
 
     private static final int[] DENOMINATIONS = { 10000, 5000, 1000, 500, 100, 50, 10 };
-
-    private String currentStaffName;
-    private String currentStaffId;
+    private String currentStaffName = "";
+    private String currentStaffId = "S00";
 
     public void show(ModalOverlayManager overlayManager, String staffId, String staffName, Runnable onUpdated) {
         TabPane tabPane = new TabPane();
@@ -46,22 +46,30 @@ public class AdminDialog {
                     overlayManager.closeModal();
                 },
                 null, null,
-                900, 680);
+                960, 700);
     }
 
-    private VBox createStockTabContent() {
-        VBox container = new VBox(12);
+private VBox createStockTabContent() {
+        VBox container = new VBox(10);
         container.setPadding(new Insets(16));
 
-        Label desc = new Label("買い出しで追加した材料の数量を足せます（ボタンを押すと即座にDB・シートへ反映されます）。");
+        Label desc = new Label("買い出しで追加した材料の「数量」と「追加費用（円）」を入力して確定してください（黒字計算に自動反映されます）。");
         desc.setStyle("-fx-font-size: 13px; -fx-text-fill: #555555;");
-        container.getChildren().add(desc);
+
+        Label totalExpenseLabel = new Label("現在の追加仕入れ費用 累計：" + DatabaseManager.getTotalAdditionalExpense() + "円");
+        totalExpenseLabel.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #D84315;");
+
+        container.getChildren().addAll(desc, totalExpenseLabel);
+
+        ListView<String> expenseHistoryList = new ListView<>();
+        expenseHistoryList.setPrefHeight(120);
+        expenseHistoryList.getItems().setAll(DatabaseManager.getExpenseLogs());
 
         List<DatabaseManager.IngredientItem> list = DatabaseManager.getIngredientList();
         for (DatabaseManager.IngredientItem ing : list) {
-            HBox row = new HBox(12);
+            HBox row = new HBox(10);
             row.setAlignment(Pos.CENTER_LEFT);
-            row.setPadding(new Insets(12, 16, 12, 16));
+            row.setPadding(new Insets(10, 14, 10, 14));
             row.setStyle(
                     "-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;");
 
@@ -73,39 +81,99 @@ public class AdminDialog {
 
             final int[] currentStock = { ing.stock };
             Label stockLabel = new Label("残り：" + currentStock[0]);
-            stockLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold; -fx-min-width: 90;");
+            stockLabel.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-min-width: 85;");
 
+            // 誤入力修正用の -1 ボタン
             Button minus1Btn = new Button("-1");
+            minus1Btn.setStyle("-fx-font-size: 12px;");
             minus1Btn.setOnAction(e -> {
                 if (currentStock[0] > 0) {
-                    DatabaseManager.addIngredientStock(ing.ingId, -1);
+                    DatabaseManager.addIngredientStock(ing.ingId, -1, currentStaffId);
                     currentStock[0]--;
                     stockLabel.setText("残り：" + currentStock[0]);
                 }
             });
 
-            Button plus1Btn = new Button("+1");
-            plus1Btn.setOnAction(e -> {
-                DatabaseManager.addIngredientStock(ing.ingId, 1, currentStaffId);
-                currentStock[0]++;
-                stockLabel.setText("残り：" + currentStock[0]);
+            Label qtyCaption = new Label("追加数:");
+            qtyCaption.setStyle("-fx-font-size: 12px; -fx-text-fill: #555555;");
+
+            final int[] addQty = { 0 };
+            HBox qtyStepper = ModalOverlayManager.createNumberStepper(0, 52, val -> addQty[0] = val);
+
+            Label costCaption = new Label("費用:");
+            costCaption.setStyle("-fx-font-size: 12px; -fx-text-fill: #555555;");
+
+            TextField costField = new TextField("0");
+            costField.setPrefWidth(85);
+            costField.setAlignment(Pos.CENTER_RIGHT);
+            costField.setStyle("-fx-font-size: 14px; -fx-font-weight: bold;");
+            costField.setTextFormatter(new TextFormatter<>(change -> {
+                String newText = change.getControlNewText();
+                return newText.matches("\\d{0,6}") ? change : null;
+            }));
+            costField.focusedProperty().addListener((obs, wasFocused, isFocused) -> {
+                if (!isFocused && costField.getText().isEmpty()) {
+                    costField.setText("0");
+                }
             });
 
-            Button plus10Btn = new Button("+10");
-            plus10Btn.setStyle("-fx-background-color: #E3F2FD; -fx-text-fill: #1565C0; -fx-font-weight: bold;");
-            plus10Btn.setOnAction(e -> {
-                DatabaseManager.addIngredientStock(ing.ingId, 10);
-                currentStock[0] += 10;
-                stockLabel.setText("残り：" + currentStock[0]);
+            Label yenLabel = new Label("円");
+            yenLabel.setStyle("-fx-font-size: 13px; -fx-font-weight: bold;");
+
+            Button commitBtn = new Button("補充確定");
+            commitBtn.setStyle(
+                    "-fx-background-color: #1E88E5; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 6 12;");
+            commitBtn.setOnAction(e -> {
+                int qty = addQty[0];
+                int cost = costField.getText().isEmpty() ? 0 : Integer.parseInt(costField.getText());
+                if (qty <= 0 && cost <= 0) {
+                    Alert warn = new Alert(Alert.AlertType.WARNING);
+                    warn.setTitle("入力不足");
+                    warn.setHeaderText("追加数量または追加費用を入力してください");
+                    warn.showAndWait();
+                    return;
+                }
+
+                try {
+                    DatabaseManager.addIngredientStockWithExpense(ing.ingId, qty, cost, currentStaffId);
+                    currentStock[0] += qty;
+                    stockLabel.setText("残り：" + currentStock[0]);
+
+                    // 入力欄を 0 にリセット
+                    addQty[0] = 0;
+                    ((TextField) qtyStepper.getChildren().get(1)).setText("0");
+                    costField.setText("0");
+
+                    // 累計額と履歴リストを更新
+                    totalExpenseLabel.setText(
+                            "現在の追加仕入れ費用 累計：" + DatabaseManager.getTotalAdditionalExpense() + "円");
+                    expenseHistoryList.getItems().setAll(DatabaseManager.getExpenseLogs());
+
+                    Alert ok = new Alert(Alert.AlertType.INFORMATION);
+                    ok.setTitle("補充完了");
+                    ok.setHeaderText("「" + ing.name + "」の補充（+" + qty + "）と追加費用（" + cost + "円）を記録しました");
+                    ok.showAndWait();
+                } catch (SQLException ex) {
+                    ex.printStackTrace();
+                    Alert err = new Alert(Alert.AlertType.ERROR);
+                    err.setTitle("記録エラー");
+                    err.setHeaderText(ex.getMessage());
+                    err.showAndWait();
+                }
             });
 
-            row.getChildren().addAll(nameLabel, spacer, stockLabel, minus1Btn, plus1Btn, plus10Btn);
+            row.getChildren().addAll(
+                    nameLabel, spacer, stockLabel, minus1Btn,
+                    qtyCaption, qtyStepper, costCaption, costField, yenLabel, commitBtn);
             container.getChildren().add(row);
         }
 
+        Label historyTitle = new Label("直近の材料補充・追加費用履歴：");
+        historyTitle.setStyle("-fx-font-size: 13px; -fx-font-weight: bold;");
+        container.getChildren().addAll(historyTitle, expenseHistoryList);
+
         return container;
     }
-
     private VBox createSoldOutTabContent() {
         VBox container = new VBox(12);
         container.setPadding(new Insets(16));
