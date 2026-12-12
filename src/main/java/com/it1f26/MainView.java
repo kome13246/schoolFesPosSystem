@@ -292,17 +292,9 @@ public class MainView {
         menuContainer.getChildren().clear();
         cachedMenuList = DatabaseManager.getMenuList();
 
-        /*
-         * for (DatabaseManager.MenuItem item : cachedMenuList) {
-         * VBox card = createMenuCard(item);
-         * menuContainer.getChildren().add(card);
-         * }
-         */
         for (DatabaseManager.MenuItem item : cachedMenuList) {
             VBox card = createMenuCard(item);
             card.setMaxWidth(Double.MAX_VALUE);
-            // card.setMaxHeight(Double.MAX_VALUE);
-            // HBox.setHgrow(card, Priority.ALWAYS); // 4枚で横幅を均等分けする
             menuContainer.getChildren().add(card);
         }
     }
@@ -387,7 +379,6 @@ public class MainView {
                 ? "黒字達成済み！"
                 : "黒字まであと：" + profitCount + "個（残り " + remainToProfit + "円）");
 
-        currentProfitLabel.setText("現在の収支：" + (profit >= 0 ? "+" : "") + profit + "円");
         currentSalesLabel.setText("現在の売上：" + sales + "円");
 
         rebuildMenuCards();
