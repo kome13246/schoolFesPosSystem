@@ -4,12 +4,18 @@ import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
+import javafx.scene.control.PasswordField;
+import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TextField;
@@ -37,11 +43,12 @@ public class AdminDialog {
         Tab stockTab = new Tab("1. 材料の在庫補充", createStockTabContent());
         Tab soldOutTab = new Tab("2. 売り切れ管理", createSoldOutTabContent());
         Tab cashTab = new Tab("3. レジ現金・両替", createCashTabContent());
+        Tab initTab = new Tab("4. データ初期化", createInitTabContent(onUpdated));
 
-        tabPane.getTabs().addAll(stockTab, soldOutTab, cashTab);
+        tabPane.getTabs().addAll(stockTab, soldOutTab, cashTab, initTab);
 
         overlayManager.showModal(
-                "店舗管理（売切・在庫補充・両替）",
+                "店舗管理（売切・在庫補充・両替・初期化）",
                 tabPane,
                 "メイン画面に戻る", () -> {
                     if (onUpdated != null) {
@@ -87,8 +94,7 @@ public class AdminDialog {
             Label stockLabel = new Label("残り：" + currentStock[0]);
             stockLabel.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-min-width: 85;");
 
-            // 誤入力修正用の -1 ボタン
-/*             Button minus1Btn = new Button("-1");
+            Button minus1Btn = new Button("-1");
             minus1Btn.setStyle("-fx-font-size: 12px;");
             minus1Btn.setOnAction(e -> {
                 if (currentStock[0] > 0) {
@@ -97,7 +103,7 @@ public class AdminDialog {
                     stockLabel.setText("残り：" + currentStock[0]);
                 }
             });
-*/
+
             Label qtyCaption = new Label("追加数:");
             qtyCaption.setStyle("-fx-font-size: 12px; -fx-text-fill: #555555;");
 
@@ -143,12 +149,10 @@ public class AdminDialog {
                     currentStock[0] += qty;
                     stockLabel.setText("残り：" + currentStock[0]);
 
-                    // 入力欄を 0 にリセット
                     addQty[0] = 0;
                     ((TextField) qtyStepper.getChildren().get(1)).setText("0");
                     costField.setText("0");
 
-                    // 累計額と履歴リストを更新
                     totalExpenseLabel.setText(
                             "現在の追加仕入れ費用 累計：" + DatabaseManager.getTotalAdditionalExpense() + "円");
                     expenseHistoryList.getItems().setAll(DatabaseManager.getExpenseLogs());
@@ -167,7 +171,7 @@ public class AdminDialog {
             });
 
             row.getChildren().addAll(
-                    nameLabel, spacer, stockLabel,
+                    nameLabel, spacer, stockLabel, minus1Btn,
                     qtyCaption, qtyStepper, costCaption, costField, yenLabel, commitBtn);
             container.getChildren().add(row);
         }
@@ -244,7 +248,6 @@ public class AdminDialog {
         VBox container = new VBox(10);
         container.setPadding(new Insets(16));
 
-        // 担当者入力欄（初期値は空欄）
         Label staffLabel = new Label("両替を行った人（必須）：");
         staffLabel.setStyle("-fx-font-size: 14px; -fx-font-weight: bold;");
 
@@ -265,7 +268,6 @@ public class AdminDialog {
         Label afterLabel = new Label("変更後のレジ内合計：" + initialTotal[0] + "円（差額：0円）");
         afterLabel.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #2E7D32;");
 
-        // 10円〜1000円の5金種を昇順で横1列配置
         GridPane grid = new GridPane();
         grid.setHgap(12);
         grid.setVgap(8);
@@ -293,7 +295,6 @@ public class AdminDialog {
             col++;
         }
 
-        // 直近の両替履歴リスト
         Label historyTitle = new Label("直近の両替履歴：");
         historyTitle.setStyle("-fx-font-size: 13px; -fx-font-weight: bold;");
         ListView<String> historyList = new ListView<>();
@@ -335,6 +336,152 @@ public class AdminDialog {
         });
 
         container.getChildren().addAll(staffBox, beforeLabel, afterLabel, grid, saveBtn, historyTitle, historyList);
+        return container;
+    }
+
+    /**
+     * タブ4：業務スプレッドシートからの初期値読み込み・システム初期化
+     */
+    private VBox createInitTabContent(Runnable onUpdated) {
+        VBox container = new VBox(12);
+        container.setPadding(new Insets(16));
+
+        VBox warnBox = new VBox(6);
+        warnBox.setPadding(new Insets(12, 16, 12, 16));
+        warnBox.setStyle(
+                "-fx-background-color: #FEF2F2; -fx-background-radius: 8; -fx-border-color: #FCA5A5; -fx-border-radius: 8;");
+
+        Label warnTitle = new Label("【注意】業務スプレッドシートからの初期値読み込み・データ初期化");
+        warnTitle.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #B91C1C;");
+
+        Label warnDesc = new Label(
+                "・これまでの売上、入出金、両替、材料補充、シフト点検の各ログをすべて消去します。\n" +
+                "・商品マスタ、初期材料在庫、初期準備金をスプレッドシートの初期値に戻します。\n" +
+                "・初期化の実行履歴（init_log）は消去されずに残ります。");
+        warnDesc.setStyle("-fx-font-size: 13px; -fx-text-fill: #7F1D1D;");
+        warnBox.getChildren().addAll(warnTitle, warnDesc);
+
+        // 担当者名・管理者パスワード入力フォーム
+        GridPane formGrid = new GridPane();
+        formGrid.setHgap(12);
+        formGrid.setVgap(10);
+        formGrid.setPadding(new Insets(12, 16, 12, 16));
+        formGrid.setStyle(
+                "-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;");
+
+        Label staffLabel = new Label("初期化を行う担当者名（必須）：");
+        staffLabel.setStyle("-fx-font-size: 14px; -fx-font-weight: bold;");
+        TextField staffField = new TextField("");
+        staffField.setPromptText("例：山田 太郎");
+        staffField.setPrefWidth(240);
+
+        Label passLabel = new Label("管理者パスワード（必須）：");
+        passLabel.setStyle("-fx-font-size: 14px; -fx-font-weight: bold;");
+        PasswordField passField = new PasswordField();
+        passField.setPromptText("admin_password を入力");
+        passField.setPrefWidth(240);
+
+        formGrid.add(staffLabel, 0, 0);
+        formGrid.add(staffField, 1, 0);
+        formGrid.add(passLabel, 0, 1);
+        formGrid.add(passField, 1, 1);
+
+        ProgressIndicator spinner = new ProgressIndicator();
+        spinner.setPrefSize(24, 24);
+        Label loadingLabel = new Label("スプレッドシートとローカルDBを初期化中...");
+        loadingLabel.setStyle("-fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: #1E88E5;");
+        HBox loadingBox = new HBox(10, spinner, loadingLabel);
+        loadingBox.setAlignment(Pos.CENTER_LEFT);
+        loadingBox.setVisible(false);
+        loadingBox.setManaged(false);
+
+        Label historyTitle = new Label("初期化実行ログ（消去対象外）：");
+        historyTitle.setStyle("-fx-font-size: 13px; -fx-font-weight: bold;");
+        ListView<String> initHistoryList = new ListView<>();
+        initHistoryList.setPrefHeight(130);
+        initHistoryList.getItems().setAll(DatabaseManager.getInitLogs());
+
+        Button execInitBtn = new Button("初期値を読み込んでシステムを初期化する");
+        execInitBtn.setStyle(
+                "-fx-background-color: #DC2626; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand;");
+
+        execInitBtn.setOnAction(e -> {
+            String execName = staffField.getText().trim();
+            String inputPass = passField.getText().trim();
+
+            if (execName.isEmpty()) {
+                Alert warn = new Alert(Alert.AlertType.WARNING);
+                warn.setTitle("入力不足");
+                warn.setHeaderText("初期化を行う担当者名を入力してください");
+                warn.showAndWait();
+                return;
+            }
+
+            if (!DatabaseManager.verifyAdminPassword(inputPass)) {
+                Alert warn = new Alert(Alert.AlertType.ERROR);
+                warn.setTitle("認証エラー");
+                warn.setHeaderText("管理者パスワードが正しくありません");
+                warn.setContentText("config シートの admin_password を確認して再入力してください。");
+                warn.showAndWait();
+                return;
+            }
+
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+            confirm.setTitle("初期化の最終確認");
+            confirm.setHeaderText("本当にすべての売上・入出金ログを消去して初期化しますか？");
+            confirm.setContentText("実行担当者：" + execName + "\n※この操作は取り消せません。");
+
+            Optional<ButtonType> res = confirm.showAndWait();
+            if (res.isEmpty() || res.get() != ButtonType.OK) {
+                return;
+            }
+
+            execInitBtn.setDisable(true);
+            staffField.setDisable(true);
+            passField.setDisable(true);
+            loadingBox.setVisible(true);
+            loadingBox.setManaged(true);
+
+            CompletableFuture.runAsync(() -> {
+                try {
+                    DatabaseManager.executeSystemInitialization(execName);
+                } catch (Exception ex) {
+                    throw new RuntimeException(ex);
+                }
+            }).whenComplete((v, ex) -> Platform.runLater(() -> {
+                execInitBtn.setDisable(false);
+                staffField.setDisable(false);
+                passField.setDisable(false);
+                loadingBox.setVisible(false);
+                loadingBox.setManaged(false);
+
+                if (ex != null) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    cause.printStackTrace();
+                    Alert err = new Alert(Alert.AlertType.ERROR);
+                    err.setTitle("初期化エラー");
+                    err.setHeaderText("初期化処理に失敗しました");
+                    err.setContentText(cause.getMessage());
+                    err.showAndWait();
+                    return;
+                }
+
+                passField.clear();
+                initHistoryList.getItems().setAll(DatabaseManager.getInitLogs());
+
+                if (onUpdated != null) {
+                    onUpdated.run();
+                }
+
+                Alert ok = new Alert(Alert.AlertType.INFORMATION);
+                ok.setTitle("初期化完了");
+                ok.setHeaderText("スプレッドシートの初期値を読み込み、システムを初期化しました");
+                ok.setContentText("初期化実行ログに「" + execName + "」の実行記録を保存しました。");
+                ok.showAndWait();
+            }));
+        });
+
+        container.getChildren().addAll(warnBox, formGrid, execInitBtn, loadingBox, historyTitle, initHistoryList);
         return container;
     }
 

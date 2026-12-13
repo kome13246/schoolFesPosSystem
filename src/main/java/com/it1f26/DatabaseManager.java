@@ -260,6 +260,14 @@ public class DatabaseManager {
                             note TEXT
                         )
                     """);
+            // 10. 初期化実行ログ（初期化時もクリア対象外）
+            stmt.execute("""
+                        CREATE TABLE IF NOT EXISTS init_log (
+                            init_id TEXT PRIMARY KEY,
+                            created_at TEXT NOT NULL,
+                            staff_name TEXT NOT NULL
+                        )
+                    """);
         }
     }
 
@@ -690,7 +698,7 @@ public class DatabaseManager {
                 String[] tables = {
                         "config", "staff", "menu", "ingredients", "menu_ingredients",
                         "initial_cash_drawer", "cash_transactions", "sales", "sale_items",
-                        "exchange_log", "expense_log", "shift_check_log"
+                        "exchange_log", "expense_log", "shift_check_log","init_log"
                 };
                 for (String t : tables) {
                     stmt.execute("DELETE FROM " + t);
@@ -758,6 +766,11 @@ public class DatabaseManager {
                         execInsert(conn, "INSERT INTO shift_check_log VALUES(?,?,?,?,?,?,?,?)",
                                 r.get(0), r.get(1), r.get(2), r.get(3),
                                 parseIntSafe(r.get(4)), parseIntSafe(r.get(5)), parseIntSafe(r.get(6)), r.get(7));
+                }
+                for (List<String> r : sheets.getOrDefault("init_log", List.of())) {
+                    if (r.size() >= 3)
+                        execInsert(conn, "INSERT INTO init_log VALUES(?,?,?)",
+                                r.get(0), r.get(1), r.get(2));
                 }
 
                 conn.commit();
@@ -1404,5 +1417,57 @@ public class DatabaseManager {
             System.err.println("提供可能残数の計算失敗: " + e.getMessage());
         }
         return result;
+    }
+
+    /**
+     * 入力された管理者パスワードを config テーブルの admin_password と照合する
+     */
+    public static boolean verifyAdminPassword(String inputPassword) {
+        if (inputPassword == null || inputPassword.isEmpty()) {
+            return false;
+        }
+        String saved = getConfigString("admin_password", null);
+        if (saved == null) {
+            saved = getConfigString("admin_pass", "");
+        }
+        return !saved.isEmpty() && saved.trim().equals(inputPassword.trim());
+    }
+
+    /**
+     * 業務スプレッドシートから初期値を読み込み、ローカルDBと業務ログを初期化する
+     */
+    public static void executeSystemInitialization(String staffName) throws Exception {
+        String initId = generateId("IN");
+        String now = nowString();
+
+        // 1. GAS側でスプレッドシートの業務ログを消去し、init_log に追記
+        boolean gasCleared = GasSyncManager.resetLogsOnGas(initId, now, staffName);
+        if (!gasCleared) {
+            throw new RuntimeException("スプレッドシート側の初期化通信に失敗しました。ネットワーク接続を確認してください。");
+        }
+
+        // 2. クリア後の最新スプレッドシート全体を取得し、ローカルDBへ上書き・在庫と残高を復元
+        boolean synced = GasSyncManager.fetchAllFromGas();
+        if (!synced) {
+            throw new RuntimeException("スプレッドシートからの初期値再読み込みに失敗しました。");
+        }
+    }
+
+    /**
+     * 直近の初期化実行履歴を取得する
+     */
+    public static List<String> getInitLogs() {
+        List<String> logs = new ArrayList<>();
+        String sql = "SELECT created_at, staff_name FROM init_log ORDER BY created_at DESC LIMIT 30";
+        try (Connection conn = getConnection();
+                Statement stmt = conn.createStatement();
+                ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                logs.add(rs.getString("created_at") + " | 実行者: " + rs.getString("staff_name"));
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return logs;
     }
 }
