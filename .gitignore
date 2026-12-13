@@ -1,4 +1,18 @@
-target/
+# ローカルDB・本番設定（GAS URLやパスワード漏洩防止）
 pos.db
+init_data/config.csv
+
+# Maven / jpackage ビルド生成物
+target/
+dist_input/
+dist_output/
+
+# IDE・OS固有ファイル
+.idea/
+*.iml
 .vscode/
-gas_url.txt
+.settings/
+.classpath
+.project
+.DS_Store
+Thumbs.db
