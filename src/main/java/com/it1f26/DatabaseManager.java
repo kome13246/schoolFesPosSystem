@@ -1307,4 +1307,71 @@ public class DatabaseManager {
             e.printStackTrace();
         }
     }
+
+    /**
+     * 商品IDごとの累計売上個数を取得する
+     */
+    public static Map<Integer, Integer> getMenuSalesCountMap() {
+        Map<Integer, Integer> map = new LinkedHashMap<>();
+        String sql = "SELECT item_id, COALESCE(SUM(quantity), 0) AS total_qty FROM sale_items GROUP BY item_id";
+        try (java.sql.Connection conn = getConnection();
+             java.sql.PreparedStatement pstmt = conn.prepareStatement(sql);
+             java.sql.ResultSet rs = pstmt.executeQuery()) {
+            while (rs.next()) {
+                map.put(rs.getInt("item_id"), rs.getInt("total_qty"));
+            }
+        } catch (Exception e) {
+            System.err.println("商品別売上個数の取得失敗: " + e.getMessage());
+        }
+        return map;
+    }
+
+    /**
+     * 材料在庫から逆算した商品ごとの提供可能残数とボトルネック材料名を返す
+     * 戻り値例: "提供可能：あと26食（ネギ基準）"
+     */
+/**
+     * 材料在庫から逆算した商品ごとの提供可能残数とボトルネック材料名を返す
+     * 戻り値例: "提供可能：あと23食（ネギ基準）"
+     */
+    public static Map<Integer, String> getMenuMaxServingsMap() {
+        Map<Integer, String> result = new LinkedHashMap<>();
+        String sql = """
+            SELECT mi.item_id, i.name AS ing_name, i.stock AS stock_qty, mi.required_qty AS req_qty
+            FROM menu_ingredients mi
+            JOIN ingredients i ON mi.ing_id = i.ing_id
+            WHERE mi.required_qty > 0
+            ORDER BY mi.item_id ASC, i.ing_id ASC
+            """;
+        try (java.sql.Connection conn = getConnection();
+             java.sql.PreparedStatement pstmt = conn.prepareStatement(sql);
+             java.sql.ResultSet rs = pstmt.executeQuery()) {
+
+            Map<Integer, Integer> minServings = new LinkedHashMap<>();
+            Map<Integer, String> bottleneckName = new LinkedHashMap<>();
+
+            while (rs.next()) {
+                int itemId = rs.getInt("item_id");
+                String ingName = rs.getString("ing_name");
+                int stock = rs.getInt("stock_qty");
+                int req = rs.getInt("req_qty");
+                int possible = Math.max(0, stock / req);
+
+                if (!minServings.containsKey(itemId) || possible < minServings.get(itemId)) {
+                    minServings.put(itemId, possible);
+                    bottleneckName.put(itemId, ingName);
+                }
+            }
+
+            for (Map.Entry<Integer, Integer> entry : minServings.entrySet()) {
+                int itemId = entry.getKey();
+                int count = entry.getValue();
+                String ing = bottleneckName.get(itemId);
+                result.put(itemId, "提供可能：あと" + count + "食（" + ing + "基準）");
+            }
+        } catch (Exception e) {
+            System.err.println("提供可能残数の計算失敗: " + e.getMessage());
+        }
+        return result;
+    }
 }

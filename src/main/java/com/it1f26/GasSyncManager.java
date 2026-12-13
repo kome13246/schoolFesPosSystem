@@ -4,6 +4,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -13,9 +14,10 @@ import java.util.concurrent.CompletableFuture;
 
 public class GasSyncManager {
 
+    // GASのコールドスタートと302リダイレクトに耐えられるよう20秒に設定
     private static final HttpClient CLIENT = HttpClient.newBuilder()
             .followRedirects(HttpClient.Redirect.ALWAYS)
-            .connectTimeout(Duration.ofSeconds(8))
+            .connectTimeout(Duration.ofSeconds(20))
             .build();
 
     private static String getGasUrl() {
@@ -33,7 +35,8 @@ public class GasSyncManager {
 
         try {
             String jsonBody = "{\"action\":\"fetch_all\"}";
-            String responseText = postJson(url, jsonBody, 10);
+            // タイムアウト25秒・最大2回リトライで取得
+            String responseText = postJsonWithRetry(url, jsonBody, 25, 2);
             Map<String, List<List<String>>> sheets = parseFetchResponse(responseText);
             if (sheets == null || sheets.isEmpty()) return false;
 
@@ -76,7 +79,7 @@ public class GasSyncManager {
         final String payload = sb.toString();
         CompletableFuture.runAsync(() -> {
             try {
-                postJson(url, payload, 10);
+                postJsonWithRetry(url, payload, 25, 2);
             } catch (Exception e) {
                 System.err.println("GAS送信失敗 (" + sheetName + "): " + e.getMessage());
             }
@@ -93,26 +96,42 @@ public class GasSyncManager {
         String payload = "{\"action\":\"update_sold_out\",\"item_id\":" + itemId + ",\"is_sold_out\":" + isSoldOut + "}";
         CompletableFuture.runAsync(() -> {
             try {
-                postJson(url, payload, 10);
+                postJsonWithRetry(url, payload, 25, 2);
             } catch (Exception e) {
                 System.err.println("GAS売切更新失敗: " + e.getMessage());
             }
         });
     }
 
-    private static String postJson(String url, String jsonBody, int timeoutSec) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .timeout(Duration.ofSeconds(timeoutSec))
-                .header("Content-Type", "application/json; charset=UTF-8")
-                .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
-                .build();
+    /**
+     * リトライ機能付きのJSON POST送信
+     */
+    private static String postJsonWithRetry(String url, String jsonBody, int timeoutSec, int maxRetries) throws Exception {
+        Exception lastException = null;
 
-        HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            throw new RuntimeException("HTTP Error: " + response.statusCode());
+        for (int attempt = 0; attempt <= maxRetries; attempt++) {
+            try {
+                HttpRequest request = HttpRequest.newBuilder()
+                        .uri(URI.create(url))
+                        .timeout(Duration.ofSeconds(timeoutSec))
+                        .header("Content-Type", "application/json; charset=UTF-8")
+                        .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8))
+                        .build();
+
+                HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                    throw new RuntimeException("HTTP Error: " + response.statusCode());
+                }
+                return response.body();
+            } catch (Exception e) {
+                lastException = e;
+                if (attempt < maxRetries) {
+                    System.out.println("GAS接続再試行中 (" + (attempt + 1) + "/" + maxRetries + "): " + e.getMessage());
+                    Thread.sleep(1500);
+                }
+            }
         }
-        return response.body();
+        throw lastException;
     }
 
     private static String escapeJson(String s) {

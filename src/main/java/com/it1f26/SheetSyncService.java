@@ -20,7 +20,7 @@ public class SheetSyncService {
     // HTTP通信を行うクライアント（GASの302リダイレクトに自動追従する設定）
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
             .followRedirects(HttpClient.Redirect.NORMAL)
-            .connectTimeout(Duration.ofSeconds(10))
+            .connectTimeout(Duration.ofSeconds(20))
             .build();
 
     /**
@@ -56,7 +56,7 @@ public class SheetSyncService {
                 // POSTリクエストを作成して送信
                 HttpRequest request = HttpRequest.newBuilder()
                         .uri(URI.create(gasUrl))
-                        .timeout(Duration.ofSeconds(15))
+                        .timeout(Duration.ofSeconds(20))
                         .header("Content-Type", "application/json; charset=UTF-8")
                         .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8))
                         .build();
@@ -171,7 +171,7 @@ public class SheetSyncService {
 
                 HttpRequest request = HttpRequest.newBuilder()
                         .uri(URI.create(gasUrl))
-                        .timeout(Duration.ofSeconds(15))
+                        .timeout(Duration.ofSeconds(20))
                         .header("Content-Type", "application/json; charset=UTF-8")
                         .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8))
                         .build();
