@@ -16,7 +16,7 @@ public class App extends Application {
     @Override
     public void start(Stage primaryStage) {
         // ※既存のApp.javaでDB初期化メソッドを呼んでいる場合はここに記述してください
-        // DatabaseManager.initDatabase();
+        DatabaseManager.initializeDatabase();
 
         MainView mainView = new MainView();
         StackPane contentRoot = mainView.createView();

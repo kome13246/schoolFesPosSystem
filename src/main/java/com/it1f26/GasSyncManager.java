@@ -27,18 +27,21 @@ public class GasSyncManager {
 
     /**
      * スプレッドシートから全シートの最新データを取得し、ローカルDBに反映する
+     * 
      * @return 同期成功なら true、URL未設定または通信エラーなら false
      */
     public static boolean fetchAllFromGas() {
         String url = getGasUrl();
-        if (url.isEmpty()) return false;
+        if (url.isEmpty())
+            return false;
 
         try {
             String jsonBody = "{\"action\":\"fetch_all\"}";
             // タイムアウト25秒・最大2回リトライで取得
             String responseText = postJsonWithRetry(url, jsonBody, 25, 2);
             Map<String, List<List<String>>> sheets = parseFetchResponse(responseText);
-            if (sheets == null || sheets.isEmpty()) return false;
+            if (sheets == null || sheets.isEmpty())
+                return false;
 
             DatabaseManager.applySyncedData(sheets);
             return true;
@@ -53,16 +56,19 @@ public class GasSyncManager {
      */
     public static void appendRowsAsync(String sheetName, List<List<Object>> rows) {
         String url = getGasUrl();
-        if (url.isEmpty() || rows == null || rows.isEmpty()) return;
+        if (url.isEmpty() || rows == null || rows.isEmpty())
+            return;
 
         StringBuilder sb = new StringBuilder();
         sb.append("{\"action\":\"append\",\"sheet\":\"").append(escapeJson(sheetName)).append("\",\"rows\":[");
         for (int i = 0; i < rows.size(); i++) {
-            if (i > 0) sb.append(",");
+            if (i > 0)
+                sb.append(",");
             sb.append("[");
             List<Object> row = rows.get(i);
             for (int j = 0; j < row.size(); j++) {
-                if (j > 0) sb.append(",");
+                if (j > 0)
+                    sb.append(",");
                 Object val = row.get(j);
                 if (val == null) {
                     sb.append("\"\"");
@@ -91,9 +97,11 @@ public class GasSyncManager {
      */
     public static void updateSoldOutAsync(int itemId, int isSoldOut) {
         String url = getGasUrl();
-        if (url.isEmpty()) return;
+        if (url.isEmpty())
+            return;
 
-        String payload = "{\"action\":\"update_sold_out\",\"item_id\":" + itemId + ",\"is_sold_out\":" + isSoldOut + "}";
+        String payload = "{\"action\":\"update_sold_out\",\"item_id\":" + itemId + ",\"is_sold_out\":" + isSoldOut
+                + "}";
         CompletableFuture.runAsync(() -> {
             try {
                 postJsonWithRetry(url, payload, 25, 2);
@@ -106,7 +114,8 @@ public class GasSyncManager {
     /**
      * リトライ機能付きのJSON POST送信
      */
-    private static String postJsonWithRetry(String url, String jsonBody, int timeoutSec, int maxRetries) throws Exception {
+    private static String postJsonWithRetry(String url, String jsonBody, int timeoutSec, int maxRetries)
+            throws Exception {
         Exception lastException = null;
 
         for (int attempt = 0; attempt <= maxRetries; attempt++) {
@@ -118,7 +127,8 @@ public class GasSyncManager {
                         .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8))
                         .build();
 
-                HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                HttpResponse<String> response = CLIENT.send(request,
+                        HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
                 if (response.statusCode() < 200 || response.statusCode() >= 300) {
                     throw new RuntimeException("HTTP Error: " + response.statusCode());
                 }
@@ -147,25 +157,30 @@ public class GasSyncManager {
     // =========================================================================
 
     private static Map<String, List<List<String>>> parseFetchResponse(String json) {
-        if (json == null || !json.contains("\"status\":\"ok\"")) return null;
+        if (json == null || !json.contains("\"status\":\"ok\""))
+            return null;
         int sheetsIdx = json.indexOf("\"sheets\"");
-        if (sheetsIdx < 0) return null;
+        if (sheetsIdx < 0)
+            return null;
         int objStart = json.indexOf('{', sheetsIdx);
-        if (objStart < 0) return null;
+        if (objStart < 0)
+            return null;
 
         Map<String, List<List<String>>> result = new LinkedHashMap<>();
         int[] pos = { objStart + 1 };
 
         while (pos[0] < json.length()) {
             skipWhitespace(json, pos);
-            if (pos[0] >= json.length() || json.charAt(pos[0]) == '}') break;
+            if (pos[0] >= json.length() || json.charAt(pos[0]) == '}')
+                break;
             if (json.charAt(pos[0]) == ',') {
                 pos[0]++;
                 continue;
             }
             String sheetName = readJsonString(json, pos);
             skipWhitespace(json, pos);
-            if (pos[0] < json.length() && json.charAt(pos[0]) == ':') pos[0]++;
+            if (pos[0] < json.length() && json.charAt(pos[0]) == ':')
+                pos[0]++;
             skipWhitespace(json, pos);
 
             List<List<String>> rows = new ArrayList<>();
@@ -213,12 +228,14 @@ public class GasSyncManager {
 
     private static String readJsonString(String s, int[] pos) {
         skipWhitespace(s, pos);
-        if (pos[0] >= s.length() || s.charAt(pos[0]) != '"') return "";
+        if (pos[0] >= s.length() || s.charAt(pos[0]) != '"')
+            return "";
         pos[0]++;
         StringBuilder sb = new StringBuilder();
         while (pos[0] < s.length()) {
             char c = s.charAt(pos[0]++);
-            if (c == '"') break;
+            if (c == '"')
+                break;
             if (c == '\\' && pos[0] < s.length()) {
                 char next = s.charAt(pos[0]++);
                 switch (next) {
@@ -247,4 +264,28 @@ public class GasSyncManager {
         }
         return s.substring(start, pos[0]).trim();
     }
+
+    /**
+     * スプレッドシート上の全業務ログをクリアし、init_log に実行履歴を追記する
+     */
+    public static boolean resetLogsOnGas(String initId, String createdAt, String staffName) {
+        String url = getGasUrl();
+        try {
+            // ※既存のPOST送信処理に合わせて JSON ペイロードを送信してください
+            String jsonBody = String.format(
+                    "{\"action\":\"resetLogs\",\"initRow\":[\"%s\",\"%s\",\"%s\"]}",
+                    escapeJson(initId), escapeJson(createdAt), escapeJson(staffName));
+            String response = postJsonWithRetry(url, jsonBody, 25, 2); // 既存のPOST送信メソッドを呼び出し
+            // "ok" と "success" のどちらで返ってきても成功扱いにする
+            if (response != null && (response.contains("\"ok\"") || response.contains("\"success\""))) {
+                return true;
+            }
+            System.err.println("[GAS resetLogs error] response=" + response);
+            return false;
+        } catch (Exception e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+
 }
