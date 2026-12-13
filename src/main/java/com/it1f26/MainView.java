@@ -444,7 +444,7 @@ public class MainView {
     /**
      * シフト交代・レジ点検ポップアップ（金種降順統一 ＋ GAS同期対応）
      */
-    private void openShiftHandoverModal() {
+private void openShiftHandoverModal() {
         VBox body = new VBox(14);
         body.setAlignment(Pos.CENTER_LEFT);
 
@@ -521,22 +521,16 @@ public class MainView {
                     for (int d : denoms) {
                         actSum += d * actualDrawer.getOrDefault(d, 0);
                     }
-                    int diff = actSum - finalExpectedTotal;
                     String noteText = noteField.getText().trim();
 
                     try {
+                        // ※recordShiftCheck内でGAS送信（8列）もキュー登録されるため二重送信は不要
                         DatabaseManager.recordShiftCheck(
                                 currentStaffId,
                                 "NEXT",
                                 finalExpectedTotal,
                                 actSum,
                                 noteText);
-
-                        // シフト点検ログをGASへ送信
-                        String nowStr = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss"));
-                        GasSyncManager.appendRowsAsync("shift_check_log", List.of(
-                                List.of(nowStr, currentStaffId, "NEXT", finalExpectedTotal, actSum, diff, noteText)
-                        ));
                     } catch (Exception ex) {
                         ex.printStackTrace();
                     }
@@ -544,17 +538,46 @@ public class MainView {
                     overlayManager.lockForShiftHandover(
                             currentStaffName,
                             "次の担当者",
+                            // ① 「このPCのまま次の会計係と交代する」→ シートから最新データを同期して開始
                             () -> {
-                                CompletableFuture.runAsync(GasSyncManager::fetchAllFromGas)
-                                        .whenComplete((v, e) -> Platform.runLater(() -> {
+                                CompletableFuture.supplyAsync(GasSyncManager::fetchAllFromGas)
+                                        .whenComplete((synced, err) -> Platform.runLater(() -> {
+                                            if (err != null || !Boolean.TRUE.equals(synced)) {
+                                                Alert warn = new Alert(Alert.AlertType.WARNING);
+                                                warn.setTitle("同期警告");
+                                                warn.setHeaderText("スプレッドシートとの最新同期に失敗しました");
+                                                warn.setContentText("ローカルの最新データのまま次の担当者の開始画面へ移動します。");
+                                                warn.showAndWait();
+                                            }
                                             refreshData();
                                             overlayManager.unlock();
                                             openStartShiftModal();
                                         }));
                             },
+                            // ② 「このPCでの会計を終了する」→ データ正常送信を確認してからウィンドウを閉じる
                             () -> {
-                                overlayManager.unlock();
-                                openStartShiftModal();
+                                CompletableFuture.supplyAsync(GasSyncManager::flushQueueSync)
+                                        .whenComplete((allSent, err) -> Platform.runLater(() -> {
+                                            if (err == null && Boolean.TRUE.equals(allSent)
+                                                    && DatabaseManager.getPendingSyncCount() == 0) {
+                                                Alert done = new Alert(Alert.AlertType.INFORMATION);
+                                                done.setTitle("送信完了");
+                                                done.setHeaderText("すべてのデータがスプレッドシートに正常送信されました。");
+                                                done.setContentText("ウィンドウを閉じます。\n別のPCで引き継ぐ場合は、次のPCで「シートから最新データを同期して開始」を押してください。");
+                                                done.showAndWait();
+
+                                                Platform.exit();
+                                                System.exit(0);
+                                            } else {
+                                                Alert fail = new Alert(Alert.AlertType.ERROR);
+                                                fail.setTitle("未送信データがあります");
+                                                fail.setHeaderText("スプレッドシートへのデータ送信が完了していません。");
+                                                fail.setContentText(
+                                                        "このまま終了すると、別のPCに最新の売上・点検データが引き継がれません。\n" +
+                                                        "Wi-Fi等の接続を確認してから、もう一度「このPCでの会計を終了する」を押してください。");
+                                                fail.showAndWait();
+                                            }
+                                        }));
                             });
                 },
                 960, 560);

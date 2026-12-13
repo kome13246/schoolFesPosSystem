@@ -159,20 +159,20 @@ public class ModalOverlayManager extends StackPane {
      * @param onSyncAndStart    「シートから最新同期して開始」押下時の処理
      * @param onLocalStart      「このPCのデータのまま開始」押下時の処理
      */
-    public void lockForShiftHandover(
+public void lockForShiftHandover(
             String previousStaffName,
             String nextStaffName,
-            Runnable onSyncAndStart,
-            Runnable onLocalStart) {
+            Runnable onContinueSamePc,
+            Runnable onFinishThisPc) {
 
         // 開いているポップアップがあれば先に閉じる
         closeModal();
 
-        VBox lockCard = new VBox(20);
-        lockCard.setMaxWidth(540);
-        lockCard.setMaxHeight(380);
+        VBox lockCard = new VBox(18);
+        lockCard.setMaxWidth(580);
+        lockCard.setMaxHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
         lockCard.setAlignment(Pos.CENTER);
-        lockCard.setPadding(new Insets(36));
+        lockCard.setPadding(new Insets(32, 36, 32, 36));
         lockCard.setStyle(
                 "-fx-background-color: #FFFFFF;" +
                         "-fx-background-radius: 16;" +
@@ -184,45 +184,51 @@ public class ModalOverlayManager extends StackPane {
                         "-fx-font-size: 14px; -fx-font-weight: bold;" +
                         "-fx-padding: 6 16; -fx-background-radius: 20;");
 
-        Label title = new Label("シフト交代が完了しました");
-        title.setStyle("-fx-font-size: 24px; -fx-font-weight: bold; -fx-text-fill: #0F172A;");
+        Label title = new Label("シフト交代・レジ点検が完了しました");
+        title.setStyle("-fx-font-size: 22px; -fx-font-weight: bold; -fx-text-fill: #0F172A;");
 
-        String infoText = "前任者: " + previousStaffName +
-                (nextStaffName != null ? "  →  次期担当: " + nextStaffName : "") +
-                "\n誤操作防止のためレジ画面をロックしています。\n次の担当者は開始方法を選択してください。";
+        String infoText = "前任者: " + previousStaffName + "\n" +
+                "誤操作防止のためレジ画面をロックしています。次の操作を選んでください。\n\n" +
+                "【別のPCで会計を続ける場合】\n" +
+                "下の「このPCでの会計を終了する」を押して画面を閉じたあと、\n" +
+                "次のPCでアプリを起動し「シートから最新データを同期して開始」を押してください。";
         Label desc = new Label(infoText);
-        desc.setStyle("-fx-font-size: 15px; -fx-text-fill: #475569; -fx-text-alignment: center;");
+        desc.setStyle("-fx-font-size: 14px; -fx-text-fill: #475569; -fx-text-alignment: center; -fx-line-spacing: 3;");
         desc.setWrapText(true);
 
-        Button syncStartBtn = new Button("シートから最新データを同期して開始");
-        syncStartBtn.setMaxWidth(Double.MAX_VALUE);
-        syncStartBtn.setStyle(
+        // ① このPCのまま次の会計係と交代する（最新データを同期して開始画面へ）
+        Button continueSamePcBtn = new Button("このPCのまま次の会計係と交代する");
+        continueSamePcBtn.setMaxWidth(Double.MAX_VALUE);
+        continueSamePcBtn.setStyle(
                 "-fx-background-color: #2563EB; -fx-text-fill: #FFFFFF;" +
                         "-fx-font-size: 16px; -fx-font-weight: bold;" +
                         "-fx-padding: 14 20; -fx-background-radius: 8; -fx-cursor: hand;");
-        syncStartBtn.setOnAction(e -> {
-            if (onSyncAndStart != null)
-                onSyncAndStart.run();
+        continueSamePcBtn.setOnAction(e -> {
+            desc.setText("スプレッドシートから最新データを同期しています...\nしばらくお待ちください。");
+            if (onContinueSamePc != null)
+                onContinueSamePc.run();
         });
 
-        Button localStartBtn = new Button("このPCのデータのままロック解除");
-        localStartBtn.setMaxWidth(Double.MAX_VALUE);
-        localStartBtn.setStyle(
-                "-fx-background-color: #F1F5F9; -fx-text-fill: #334155;" +
+        // ② このPCでの会計を終了する（全データ送信を確認してからウィンドウを閉じる）
+        Button finishThisPcBtn = new Button("このPCでの会計を終了する");
+        finishThisPcBtn.setMaxWidth(Double.MAX_VALUE);
+        finishThisPcBtn.setStyle(
+                "-fx-background-color: #334155; -fx-text-fill: #FFFFFF;" +
                         "-fx-font-size: 15px; -fx-font-weight: bold;" +
-                        "-fx-padding: 12 20; -fx-background-radius: 8; -fx-cursor: hand;");
-        localStartBtn.setOnAction(e -> {
-            if (onLocalStart != null)
-                onLocalStart.run();
+                        "-fx-padding: 13 20; -fx-background-radius: 8; -fx-cursor: hand;");
+        finishThisPcBtn.setOnAction(e -> {
+            desc.setText("未送信データの確認・送信を行っています...\n完了後、自動的に終了案内が表示されます。");
+            if (onFinishThisPc != null)
+                onFinishThisPc.run();
         });
 
-        lockCard.getChildren().addAll(badge, title, desc, syncStartBtn, localStartBtn);
+        lockCard.getChildren().addAll(badge, title, desc, continueSamePcBtn, finishThisPcBtn);
 
         lockBackdrop.getChildren().setAll(lockCard);
         lockBackdrop.setVisible(true);
         lockBackdrop.setManaged(true);
     }
-
+    
     /**
      * 操作ロックを解除してメイン画面を操作可能にする
      */
