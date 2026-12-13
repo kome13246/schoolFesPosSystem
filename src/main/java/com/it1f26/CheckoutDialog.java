@@ -16,9 +16,9 @@ import javafx.scene.layout.VBox;
 public class CheckoutDialog {
 
     // DB・お釣り計算用の全7金種
-    private static final int[] ALL_DENOMINATIONS = { 10000, 5000, 1000, 500, 100, 50, 10 };
-    // お客さんから受け付ける金種（1万円・5千円を除外）
-    private static final int[] ACCEPTED_DENOMINATIONS = { 1000, 500, 100, 50, 10 };
+    private static final int[] ALL_DENOMINATIONS = { 10, 50, 100, 500, 1000, 5000, 10000 };
+    // お客さんから受け付ける金種（1万円・5千円を除外・昇順）
+    private static final int[] ACCEPTED_DENOMINATIONS = { 10, 50, 100, 500, 1000 };
 
     private final Map<Integer, Integer> receivedCash = new LinkedHashMap<>();
 
@@ -91,7 +91,7 @@ public class CheckoutDialog {
         totalLabel.setStyle("-fx-font-size: 20px; -fx-font-weight: bold; -fx-text-fill: #1E88E5;");
         summaryBox.getChildren().addAll(new Separator(), totalLabel);
 
-        // --- 2. 受取紙幣・硬貨の入力エリア ---
+        // --- 2. 受取紙幣・硬貨の入力エリア（昇順） ---
         VBox inputBox = new VBox(10);
         inputBox.setPadding(new Insets(12, 16, 12, 16));
         inputBox.setStyle(
@@ -115,7 +115,7 @@ public class CheckoutDialog {
             cell.setStyle("-fx-border-color: #E0E0E0; -fx-border-radius: 6;");
 
             Label dLabel = new Label(denom + "円");
-            dLabel.setStyle("-fx-font-size: 18px;-fx-font-weight: bold;");
+            dLabel.setStyle("-fx-font-size: 18px; -fx-font-weight: bold;");
 
             int initialCount = receivedCash.getOrDefault(denom, 0);
             HBox stepper = ModalOverlayManager.createNumberStepper(initialCount, 60, newCount -> {

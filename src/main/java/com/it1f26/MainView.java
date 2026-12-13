@@ -180,7 +180,7 @@ public class MainView {
     private void rebuildCashGrid() {
         cashGrid.getChildren().clear();
         Map<Integer, Integer> drawer = DatabaseManager.getCashDrawer();
-        int[] orderedDenoms = { 10000, 5000, 1000, 500, 100, 50, 10 };
+        int[] orderedDenoms = { 10, 50, 100, 500, 1000, 5000, 10000 };
 
         int col = 0;
         for (int denom : orderedDenoms) {
