@@ -1,19 +1,22 @@
 package com.it1f26;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-//import javafx.scene.Parent;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.Label;
+import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
-//import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -23,22 +26,26 @@ import javafx.scene.layout.VBox;
 
 public class MainView {
 
-    // 上部エリアのラベル
-    private Label targetRemainLabel;
-    private Label profitRemainLabel;
-    private Label currentProfitLabel;
+    // 上部エリアの部品
     private Label currentSalesLabel;
+    private Label totalSoldCountLabel;
+    private Label currentProfitLabel;
+    private Label currentStaffLabel;
+    private GridPane cashGrid;
+
+    // オーバーレイ・担当者状態
     private ModalOverlayManager overlayManager;
     private String currentStaffName = "未選択";
     private String currentStaffId = "";
-    private Label currentStaffLabel;
 
-    // カートと商品リストのキャッシュ（合計金額計算用）
+    // カート・商品・集計キャッシュ
     private final Map<Integer, Integer> cart = new LinkedHashMap<>();
     private List<DatabaseManager.MenuItem> cachedMenuList;
+    private Map<Integer, Integer> cachedSalesCountMap = new LinkedHashMap<>();
+    private Map<Integer, String> cachedServingsInfoMap = new LinkedHashMap<>();
     private HBox menuContainer;
-    // 下部エリアの部品（所持金種グリッド と カート合計ラベル）
-    private GridPane cashGrid;
+
+    // 下部エリアの部品
     private Label cartTotalLabel;
 
     public StackPane createView() {
@@ -46,17 +53,17 @@ public class MainView {
         root.setPadding(new Insets(20));
         root.setStyle("-fx-background-color: #E9EEF4;");
 
-        // 1. 上部エリア
+        // 1. 上部エリア（左上：担当表示・操作ボタン群 ／ 右上：総売上・総売上個数・現在収支・所持金種表）
         root.setTop(createTopArea());
 
         // 2. 中央エリア（商品カード一覧）
-        menuContainer = new HBox(20); // カード間の隙間20px
-        menuContainer.setPadding(new Insets(20));
-        menuContainer.setFillHeight(false); // ← 1. カードを縦に引き伸ばさない
-        menuContainer.setAlignment(Pos.BOTTOM_CENTER); // ← 2. 縦方向の真ん中に配置する
-        root.setCenter(menuContainer);  
+        menuContainer = new HBox(20);
+        menuContainer.setPadding(new Insets(12, 20, 12, 20));
+        menuContainer.setFillHeight(false);
+        menuContainer.setAlignment(Pos.CENTER);
+        root.setCenter(menuContainer);
 
-        // 3. 下部エリア（所持紙幣・硬貨表 ＋ 精算に進むボタン）
+        // 3. 下部エリア（中央：お会計合計 ＋ 精算に進むボタン）
         root.setBottom(createBottomArea());
 
         // 起動時に最新データを反映
@@ -67,195 +74,140 @@ public class MainView {
         return this.overlayManager;
     }
 
+    /**
+     * 画面上部エリア（左上：担当表示・シフト交代・管理 ／ 右上：総売上・総売上個数・現在収支・所持紙幣硬貨）
+     */
     private HBox createTopArea() {
-        targetRemainLabel = new Label("目標売上まであと：計算中...");
-        targetRemainLabel.setStyle("-fx-font-size: 18px; -fx-font-weight: bold;");
-
-        profitRemainLabel = new Label("黒字まであと：計算中...");
-        profitRemainLabel.setStyle("-fx-font-size: 18px; -fx-font-weight: bold;");
-
-        currentSalesLabel = new Label("現在の売上：0円");
-        currentSalesLabel.setStyle("-fx-font-size: 22px; -fx-font-weight: bold; -fx-text-fill: #1E88E5;");
-        currentSalesLabel.setAlignment(Pos.CENTER_RIGHT);
-
-        VBox rightBox = new VBox(8,currentSalesLabel, targetRemainLabel,profitRemainLabel);
-        rightBox.setAlignment(Pos.CENTER_LEFT);
-        rightBox.setPadding(new Insets(12, 16, 12, 16));
-        rightBox.setStyle(
-                "-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;");
-
-        // createTopArea() の中に追加
-        currentStaffLabel = new Label("担当: " + currentStaffName);
-        currentStaffLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #1E293B;");
+        // --- 左上：担当表示（上段） ＆ シフト交代・管理ボタン（下段） ---
+        currentStaffLabel = new Label("担当：" + currentStaffName);
+        currentStaffLabel.setStyle(
+                "-fx-font-size: 32px; -fx-font-weight: bold; -fx-text-fill: #1E293B;" +
+                "-fx-background-color: white; -fx-padding: 8 14; -fx-background-radius: 8;" +
+                "-fx-border-color: #DCE1E7; -fx-border-radius: 8;");
 
         Button handoverBtn = new Button("シフト交代");
         handoverBtn.setStyle(
                 "-fx-background-color: #F59E0B; -fx-text-fill: #FFFFFF;" +
-                        "-fx-font-size: 14px; -fx-font-weight: bold;" +
-                        "-fx-padding: 8 16; -fx-background-radius: 8; -fx-cursor: hand;");
+                "-fx-font-size: 15px; -fx-font-weight: bold;" +
+                "-fx-padding: 10 18; -fx-background-radius: 8; -fx-cursor: hand;");
         handoverBtn.setOnAction(e -> openShiftHandoverModal());
 
-        // topBox.getChildren().addAll(..., currentStaffLabel, handoverBtn); のように配置
-
-        HBox staffBox = new HBox(10, handoverBtn, currentStaffLabel);
-        staffBox.setAlignment(Pos.CENTER);
-        staffBox.setPadding(new Insets(2, 4, 2, 4));
-        staffBox.setStyle(
-                "-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;");
-
-        Region leftSpacer = new Region();
-        Region rightSpacer = new Region();
-    //    HBox.setHgrow(leftSpacer, Priority.ALWAYS);
-        HBox.setHgrow(rightSpacer, Priority.ALWAYS);
-
-        return new HBox(16,  leftSpacer, staffBox, rightSpacer, rightBox);
-    }
-
-    /**
-     * 画面下部エリア（左：所持金種表、右：カート合計＆精算ボタン）を作る
-     */
-    private HBox createBottomArea() {
-        // --- 左側：所持紙幣・硬貨表 ---
-        Label drawerTitle = new Label("所持紙幣・硬貨（レジ内残高）");
-        drawerTitle.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #333333;");
-
-        cashGrid = new GridPane();
-        cashGrid.setHgap(16);
-        cashGrid.setVgap(6);
-
-        VBox drawerBox = new VBox(8, drawerTitle, cashGrid);
-        drawerBox.setPadding(new Insets(12, 16, 12, 16));
-        drawerBox.setStyle(
-                "-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;");
-
-        // --- 中央寄り：管理ボタン ＆ CSV初期化ボタン ---
         Button adminBtn = new Button("管理（在庫・売切・両替）");
         adminBtn.setStyle(
-                "-fx-background-color: #FFF8E1; -fx-text-fill: #E65100; -fx-font-size: 13px; -fx-font-weight: bold; -fx-padding: 8 14 8 14; -fx-border-color: #FFE082; -fx-border-radius: 6; -fx-background-radius: 6;");
+                "-fx-background-color: #FFF8E1; -fx-text-fill: #E65100;" +
+                "-fx-font-size: 15px; -fx-font-weight: bold;" +
+                "-fx-padding: 10 18; -fx-border-color: #FFE082; -fx-border-radius: 8; -fx-background-radius: 8; -fx-cursor: hand;");
         adminBtn.setOnAction(e -> {
             AdminDialog dialog = new AdminDialog();
             dialog.show(overlayManager, currentStaffId, currentStaffName, () -> refreshData());
         });
-        Button resetBtn = new Button("CSVから初期化");
-        resetBtn.setStyle(
-                "-fx-background-color: #ECEFF1; -fx-text-fill: #455A64; -fx-font-size: 13px; -fx-font-weight: bold; -fx-padding: 8 14 8 14; -fx-border-color: #CFD8DC; -fx-border-radius: 6; -fx-background-radius: 6;");
-        resetBtn.setOnAction(e -> handleResetFromCsv());
 
-        VBox subBtnBox = new VBox(8, adminBtn, resetBtn);
-        subBtnBox.setAlignment(Pos.BOTTOM_LEFT);
+        HBox leftBtnRow = new HBox(12, handoverBtn, adminBtn);
+        leftBtnRow.setAlignment(Pos.CENTER_LEFT);
 
-        // --- 右側：カート合計表示 ＋ 精算に進むボタン ---
-        cartTotalLabel = new Label("お会計合計：0円");
-        cartTotalLabel.setStyle("-fx-font-size: 20px; -fx-font-weight: bold;");
+        VBox topLeftBox = new VBox(10, currentStaffLabel, leftBtnRow);
+        topLeftBox.setAlignment(Pos.TOP_LEFT);
 
-        Button checkoutBtn = new Button("精算に進む");
-        checkoutBtn.setStyle(
-                "-fx-background-color: #1E88E5; -fx-text-fill: white; -fx-font-size: 18px; -fx-font-weight: bold; -fx-padding: 12 28 12 28; -fx-background-radius: 8;");
-        checkoutBtn.setOnAction(e -> handleCheckout());
+        // --- 右上上段：総売上・総売上個数・現在収支 ---
+        currentSalesLabel = new Label("総売上：0円");
+        currentSalesLabel.setStyle("-fx-font-size: 24px; -fx-font-weight: bold; -fx-text-fill: #1E88E5;");
 
-        VBox actionBox = new VBox(10, cartTotalLabel, checkoutBtn);
-        actionBox.setAlignment(Pos.BOTTOM_RIGHT);
+        totalSoldCountLabel = new Label("総売上個数：0個");
+        totalSoldCountLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #334155;");
+
+        currentProfitLabel = new Label("現在収支：0円");
+        currentProfitLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #334155;");
+
+        VBox salesSummaryBox = new VBox(4, currentSalesLabel, totalSoldCountLabel, currentProfitLabel);
+        salesSummaryBox.setAlignment(Pos.CENTER_RIGHT);
+
+        // --- 右上下段：所持紙幣・硬貨（レジ内残高・降順） ---
+        Label drawerTitle = new Label("所持紙幣・硬貨（レジ内残高）");
+        drawerTitle.setStyle("-fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: #475569;");
+
+        cashGrid = new GridPane();
+        cashGrid.setHgap(14);
+        cashGrid.setVgap(4);
+        cashGrid.setAlignment(Pos.CENTER_RIGHT);
+
+        VBox drawerSection = new VBox(4, drawerTitle, cashGrid);
+        drawerSection.setAlignment(Pos.CENTER_RIGHT);
+        drawerSection.setPadding(new Insets(8, 0, 0, 0));
+        drawerSection.setStyle("-fx-border-color: #E2E8F0 transparent transparent transparent; -fx-border-width: 1;");
+
+        VBox topRightCard = new VBox(10, salesSummaryBox, drawerSection);
+        topRightCard.setAlignment(Pos.CENTER_RIGHT);
+        topRightCard.setPadding(new Insets(12, 18, 12, 18));
+        topRightCard.setStyle(
+                "-fx-background-color: white; -fx-background-radius: 10; -fx-border-color: #DCE1E7; -fx-border-radius: 10;");
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        HBox bottomContainer = new HBox(16, drawerBox, subBtnBox, spacer, actionBox);
-        bottomContainer.setAlignment(Pos.BOTTOM_CENTER);
+        HBox topContainer = new HBox(16, topLeftBox, spacer, topRightCard);
+        topContainer.setAlignment(Pos.TOP_CENTER);
+        return topContainer;
+    }
+
+    /**
+     * 画面下部エリア（中央にお会計合計 ＆ 精算に進むボタンを配置）
+     */
+    private HBox createBottomArea() {
+        cartTotalLabel = new Label("お会計合計：0円");
+        cartTotalLabel.setStyle("-fx-font-size: 24px; -fx-font-weight: bold; -fx-text-fill: #0F172A;");
+
+        Button checkoutBtn = new Button("精算に進む");
+        checkoutBtn.setStyle(
+                "-fx-background-color: #1E88E5; -fx-text-fill: white;" +
+                "-fx-font-size: 20px; -fx-font-weight: bold;" +
+                "-fx-padding: 14 44; -fx-background-radius: 10; -fx-cursor: hand;");
+        checkoutBtn.setOnAction(e -> handleCheckout());
+
+        HBox centerActionBox = new HBox(24, cartTotalLabel, checkoutBtn);
+        centerActionBox.setAlignment(Pos.CENTER);
+        centerActionBox.setPadding(new Insets(12, 28, 12, 28));
+        centerActionBox.setStyle(
+                "-fx-background-color: white; -fx-background-radius: 12; -fx-border-color: #DCE1E7; -fx-border-radius: 12;");
+
+        HBox bottomContainer = new HBox(centerActionBox);
+        bottomContainer.setAlignment(Pos.CENTER);
         return bottomContainer;
     }
 
     /**
-     * 「CSVから初期化」ボタン押下時の処理
-     */
-    private void handleResetFromCsv() {
-        VBox body = new VBox(14);
-        body.setAlignment(Pos.CENTER_LEFT);
-
-        Label warnLabel = new Label("すべての売上・在庫データを消去して、CSVの初期値に戻します。\n実行するには管理者パスワードを入力してください。");
-        warnLabel.setStyle("-fx-font-size: 14px; -fx-text-fill: #334155;");
-
-        javafx.scene.control.PasswordField passField = new javafx.scene.control.PasswordField();
-        passField.setPromptText("パスワードを入力");
-        passField.setStyle("-fx-font-size: 16px; -fx-padding: 10;");
-
-        Label errorLabel = new Label();
-        errorLabel.setStyle("-fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: #DC2626;");
-
-        body.getChildren().addAll(warnLabel, passField, errorLabel);
-
-        overlayManager.showModal(
-                "データ初期化の認証",
-                body,
-                "キャンセル", () -> overlayManager.closeModal(),
-                "初期化を実行", () -> {
-                    // config.csv の admin_password（未設定時は "1234"）と照合
-                    // 変更前
-                    // String expectedPass =
-                    // String.valueOf(DatabaseManager.getConfigInt("admin_password", 1234));
-
-                    // 変更後（文字列としてそのまま照合する）
-                    String expectedPass = DatabaseManager.getConfigString("admin_password", "1234").trim();
-                    if (!expectedPass.equals(passField.getText().trim())) {
-                        errorLabel.setText("※パスワードが違います");
-                        passField.clear();
-                        return;
-                    }
-                    try {
-                        DatabaseManager.resetAndLoadFromCsv();
-                        cart.clear();
-                        refreshData();
-                        overlayManager.closeModal();
-
-                        Alert done = new Alert(Alert.AlertType.INFORMATION);
-                        done.setTitle("初期化完了");
-                        done.setHeaderText("CSVからの初期データ読み込みが完了しました！");
-                        done.showAndWait();
-                    } catch (Exception ex) {
-                        ex.printStackTrace();
-                        errorLabel.setText("読み込みエラー: " + ex.getMessage());
-                    }
-                },
-                540, 360);
-    }
-
-    /**
-     * 所持紙幣・硬貨のグリッド表をDBの最新状態で描き直す
+     * 所持紙幣・硬貨のグリッド表をDBの最新状態で描き直す（降順表示）
      */
     private void rebuildCashGrid() {
         cashGrid.getChildren().clear();
         Map<Integer, Integer> drawer = DatabaseManager.getCashDrawer();
+        int[] orderedDenoms = { 10000, 5000, 1000, 500, 100, 50, 10 };
 
         int col = 0;
-        for (Map.Entry<Integer, Integer> entry : drawer.entrySet()) {
-            int denom = entry.getKey();
-            int count = entry.getValue();
-            if (denom >= 5000 && count == 0)
-                continue; // 5000円以上は0枚なら非表示
+        for (int denom : orderedDenoms) {
+            int count = drawer.getOrDefault(denom, 0);
+            if (denom >= 5000 && count == 0) {
+                continue; // 5000円・10000円は0枚なら非表示
+            }
 
             Label denomLabel = new Label(denom + "円");
-            denomLabel.setStyle("-fx-font-weight: bold; -fx-text-fill: #555555;");
+            denomLabel.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #64748B;");
 
             Label countLabel = new Label(count + "枚");
-            countLabel.setStyle("-fx-font-size: 14px;");
+            countLabel.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #1E293B;");
 
-            // 0行目に金種、1行目に枚数を配置する
             cashGrid.add(denomLabel, col, 0);
             cashGrid.add(countLabel, col, 1);
             col++;
         }
     }
 
-    /**
-     * カート内の合計金額を再計算してラベルに反映する
-     */
     private void updateCartTotal() {
         int total = calculateCartTotal();
         cartTotalLabel.setText("お会計合計：" + total + "円");
     }
 
     private int calculateCartTotal() {
-        if (cachedMenuList == null)
-            return 0;
+        if (cachedMenuList == null) return 0;
         int total = 0;
         for (DatabaseManager.MenuItem item : cachedMenuList) {
             int qty = cart.getOrDefault(item.itemId, 0);
@@ -264,9 +216,6 @@ public class MainView {
         return total;
     }
 
-    /**
-     * 「精算に進む」ボタンが押されたときの処理（次のステップで2枚目ポップアップを開く）
-     */
     private void handleCheckout() {
         int total = calculateCartTotal();
         if (total == 0) {
@@ -278,11 +227,8 @@ public class MainView {
             return;
         }
 
-        // 仮の動作確認メッセージ（次のステップでここを「2枚目：受取金額入力ポップアップ」に差し替えます）
-        // 2枚目の精算ポップアップを開く
         CheckoutDialog dialog = new CheckoutDialog();
         dialog.show(overlayManager, cart, cachedMenuList, total, currentStaffId, () -> {
-            // 決済完了時に実行される処理（カートを空にして1枚目を最新化）
             cart.clear();
             refreshData();
         });
@@ -291,6 +237,8 @@ public class MainView {
     private void rebuildMenuCards() {
         menuContainer.getChildren().clear();
         cachedMenuList = DatabaseManager.getMenuList();
+        cachedSalesCountMap = DatabaseManager.getMenuSalesCountMap();
+        cachedServingsInfoMap = DatabaseManager.getMenuMaxServingsMap();
 
         for (DatabaseManager.MenuItem item : cachedMenuList) {
             VBox card = createMenuCard(item);
@@ -300,8 +248,8 @@ public class MainView {
     }
 
     private VBox createMenuCard(DatabaseManager.MenuItem item) {
-        VBox card = new VBox(10);
-        card.setPrefWidth(220);
+        VBox card = new VBox(8);
+        card.setPrefWidth(245);
         card.setPadding(new Insets(16));
 
         if (item.isSoldOut) {
@@ -313,17 +261,40 @@ public class MainView {
         }
 
         Label nameLabel = new Label(item.name);
-        nameLabel.setStyle("-fx-font-size: 24px; -fx-font-weight: bold;");
+        nameLabel.setStyle("-fx-font-size: 22px; -fx-font-weight: bold;");
         nameLabel.setMaxWidth(Double.MAX_VALUE);
         nameLabel.setAlignment(Pos.CENTER);
 
         Label priceLabel = new Label(item.price + "円");
-        priceLabel.setStyle("-fx-font-size: 20px; -fx-text-fill: #2e2e2e;");
+        priceLabel.setStyle("-fx-font-size: 19px; -fx-font-weight: bold; -fx-text-fill: #1E293B;");
         priceLabel.setMaxWidth(Double.MAX_VALUE);
-        priceLabel.setAlignment(Pos.TOP_CENTER);
+        priceLabel.setAlignment(Pos.CENTER);
 
-        Label warningLabel = new Label(item.isLowStock && !item.isSoldOut ? "＊材料に注意" : "");
+        // --- 売上個数 ＆ 提供可能残数ボックス ---
+        int soldCount = cachedSalesCountMap.getOrDefault(item.itemId, 0);
+        Label soldCountLabel = new Label("売上個数：" + soldCount + "個");
+        soldCountLabel.setStyle("-fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: #0369A1;");
+        soldCountLabel.setMaxWidth(Double.MAX_VALUE);
+        soldCountLabel.setAlignment(Pos.CENTER);
+
+        String servingsText = item.isSoldOut
+                ? "提供可能：売り切れ"
+                : cachedServingsInfoMap.getOrDefault(item.itemId, "提供可能：計算中");
+        Label servingsLabel = new Label(servingsText);
+        servingsLabel.setStyle("-fx-font-size: 12px; -fx-text-fill: #475569;");
+        servingsLabel.setMaxWidth(Double.MAX_VALUE);
+        servingsLabel.setAlignment(Pos.CENTER);
+        servingsLabel.setWrapText(true);
+
+        VBox statsBox = new VBox(3, soldCountLabel, servingsLabel);
+        statsBox.setPadding(new Insets(6, 8, 6, 8));
+        statsBox.setStyle(
+                "-fx-background-color: #F8FAFC; -fx-background-radius: 6; -fx-border-color: #E2E8F0; -fx-border-radius: 6;");
+
+        Label warningLabel = new Label(item.isLowStock && !item.isSoldOut ? "＊材料に注意" : " ");
         warningLabel.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #D32F2F;");
+        warningLabel.setMaxWidth(Double.MAX_VALUE);
+        warningLabel.setAlignment(Pos.CENTER);
 
         int currentQty = cart.getOrDefault(item.itemId, 0);
         HBox qtyBox = ModalOverlayManager.createNumberStepper(currentQty, 64, newQty -> {
@@ -333,7 +304,7 @@ public class MainView {
 
         Button soldOutBtn = new Button(item.isSoldOut ? "売切済" : "売切");
         soldOutBtn.setMaxWidth(Double.MAX_VALUE);
-        soldOutBtn.setStyle("-fx-background-color: #FFEBEE; -fx-text-fill: #C62828; -fx-font-weight: bold;");
+        soldOutBtn.setStyle("-fx-background-color: #FFEBEE; -fx-text-fill: #C62828; -fx-font-weight: bold; -fx-cursor: hand;");
         soldOutBtn.setOnAction(e -> {
             Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
             alert.setTitle("売り切れ確認");
@@ -344,8 +315,7 @@ public class MainView {
             if (result.isPresent() && result.get() == ButtonType.OK) {
                 DatabaseManager.markSoldOut(item.itemId);
                 cart.remove(item.itemId);
-                rebuildMenuCards();
-                updateCartTotal();
+                refreshData();
             }
         });
 
@@ -354,40 +324,30 @@ public class MainView {
             soldOutBtn.setDisable(true);
         }
 
-        card.getChildren().addAll(nameLabel, priceLabel, warningLabel, qtyBox, soldOutBtn);
+        card.getChildren().addAll(nameLabel, priceLabel, statsBox, warningLabel, qtyBox, soldOutBtn);
         return card;
     }
-    // ※先頭にあった TARGET_SALES / INITIAL_COST / AVG_PRICE の3行は削除します
 
     public void refreshData() {
-        // DB（config.csv由来）から目標売上・仕入れ原価・平均単価を取得する
-        int targetSales = DatabaseManager.getConfigInt("target_sales", 30000);
-        int initialCost = DatabaseManager.getTotalCost();
-        int avgPrice = Math.max(1, DatabaseManager.getConfigInt("avg_price", 350));
-
-        int sales = DatabaseManager.getTotalSalesAmount();
-        int profit = sales - initialCost;
-
-        int remainToTarget = Math.max(0, targetSales - sales);
-        int targetCount = (int) Math.ceil((double) remainToTarget / avgPrice);
-
-        int remainToProfit = Math.max(0, initialCost - sales);
-        int profitCount = (int) Math.ceil((double) remainToProfit / avgPrice);
-
-        targetRemainLabel.setText("目標売上まであと：" + targetCount + "個（残り " + remainToTarget + "円）");
-        profitRemainLabel.setText(remainToProfit == 0
-                ? "黒字達成済み！"
-                : "黒字まであと：" + profitCount + "個（残り " + remainToProfit + "円）");
-
-        currentSalesLabel.setText("現在の売上：" + sales + "円");
-
         rebuildMenuCards();
         rebuildCashGrid();
         updateCartTotal();
+
+        int sales = DatabaseManager.getTotalSalesAmount();
+        int totalCount = cachedSalesCountMap.values().stream().mapToInt(Integer::intValue).sum();
+        int initialCost = DatabaseManager.getTotalCost();
+        int profit = sales - initialCost;
+
+        currentSalesLabel.setText("総売上：" + sales + "円");
+        totalSoldCountLabel.setText("総売上個数：" + totalCount + "個");
+        currentProfitLabel.setText("現在収支：" + (profit > 0 ? "+" : "") + profit + "円");
+        currentProfitLabel.setStyle(profit >= 0
+                ? "-fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #2E7D32;"
+                : "-fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #DC2626;");
     }
 
     /**
-     * シフト開始モーダル（データ同期ボタン ＋ 会計係のフルネーム自動登録）
+     * シフト開始モーダル（スピナー付き非同期GAS同期 ＋ 会計係の登録）
      */
     private void openStartShiftModal() {
         VBox body = new VBox(16);
@@ -400,52 +360,89 @@ public class MainView {
         nameField.setPromptText("例：山田 太郎");
         nameField.setStyle("-fx-font-size: 16px; -fx-padding: 10;");
 
+        ProgressIndicator spinner = new ProgressIndicator();
+        spinner.setPrefSize(28, 28);
+        Label loadingLabel = new Label("スプレッドシートから最新データを読み込み中...");
+        loadingLabel.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #1E88E5;");
+
+        HBox loadingBox = new HBox(10, spinner, loadingLabel);
+        loadingBox.setAlignment(Pos.CENTER_LEFT);
+        loadingBox.setVisible(false);
+        loadingBox.setManaged(false);
+
         Label errorLabel = new Label();
         errorLabel.setStyle("-fx-text-fill: #DC2626; -fx-font-size: 13px; -fx-font-weight: bold;");
 
-        body.getChildren().addAll(guideLabel, nameField, errorLabel);
+        body.getChildren().addAll(guideLabel, nameField, loadingBox, errorLabel);
 
         overlayManager.showModal(
                 "シフト開始・会計係の登録",
                 body,
                 null, null,
                 "会計をスタート", () -> {
+                    if (loadingBox.isVisible()) return;
+
                     String inputName = nameField.getText().trim();
                     if (inputName.isEmpty()) {
                         errorLabel.setText("※会計係の氏名を入力してください");
                         return;
                     }
-                    try {
-                        // 1. 先にスプレッドシートから最新データを取得してローカルDBを復元
-                        boolean synced = GasSyncManager.fetchAllFromGas();
-                        if (!synced) {
-                            Alert warn = new Alert(Alert.AlertType.WARNING);
-                            warn.setTitle("オフライン開始");
-                            warn.setHeaderText("スプレッドシートに接続できなかったため、このPC内のデータで開始します");
-                            warn.showAndWait();
-                        }
 
-                        // 2. 今回の会計係をDBに登録（同時にGASへも送信される）
-                        DatabaseManager.StaffMember staff = DatabaseManager.findOrCreateStaff(inputName);
-                        this.currentStaffId = staff.staffId;
-                        this.currentStaffName = staff.name;
-                        if (this.currentStaffLabel != null) {
-                            this.currentStaffLabel.setText("担当: " + staff.name);
-                        }
+                    errorLabel.setText("");
+                    nameField.setDisable(true);
+                    loadingBox.setVisible(true);
+                    loadingBox.setManaged(true);
 
-                        // 3. 画面を最新化して営業開始
-                        refreshData();
-                        overlayManager.closeModal();
-                    } catch (Exception ex) {
-                        ex.printStackTrace();
-                        errorLabel.setText("開始エラー: " + ex.getMessage());
-                    }
+                    CompletableFuture.supplyAsync(() -> {
+                        try {
+                            boolean synced = GasSyncManager.fetchAllFromGas();
+                            DatabaseManager.StaffMember staff = DatabaseManager.findOrCreateStaff(inputName);
+                            return new Object[] { synced, staff };
+                        } catch (java.sql.SQLException e) {
+                            throw new RuntimeException(e);
+                        }
+                    }).whenComplete((res, ex) -> {
+                        Platform.runLater(() -> {
+                            loadingBox.setVisible(false);
+                            loadingBox.setManaged(false);
+                            nameField.setDisable(false);
+
+                            if (ex != null) {
+                                Throwable cause = ex;
+                                while (cause.getCause() != null) {
+                                    cause = cause.getCause();
+                                }
+                                cause.printStackTrace();
+                                errorLabel.setText("開始エラー: " + cause.getMessage());
+                                return;
+                            }
+
+                            boolean synced = (boolean) res[0];
+                            DatabaseManager.StaffMember staff = (DatabaseManager.StaffMember) res[1];
+
+                            if (!synced) {
+                                Alert warn = new Alert(Alert.AlertType.WARNING);
+                                warn.setTitle("オフライン開始");
+                                warn.setHeaderText("スプレッドシートに接続できなかったため、このPC内のデータで開始します");
+                                warn.showAndWait();
+                            }
+
+                            this.currentStaffId = staff.staffId;
+                            this.currentStaffName = staff.name;
+                            if (this.currentStaffLabel != null) {
+                                this.currentStaffLabel.setText("担当：" + staff.name);
+                            }
+
+                            refreshData();
+                            overlayManager.closeModal();
+                        });
+                    });
                 },
-                560, 360);
+                560, 380);
     }
 
     /**
-     * シフト交代・レジ点検ポップアップを開く
+     * シフト交代・レジ点検ポップアップ（金種降順統一 ＋ GAS同期対応）
      */
     private void openShiftHandoverModal() {
         VBox body = new VBox(14);
@@ -456,6 +453,7 @@ public class MainView {
 
         Map<Integer, Integer> expectedDrawer = DatabaseManager.getCashDrawer();
         Map<Integer, Integer> actualDrawer = new LinkedHashMap<>(expectedDrawer);
+        // 金種を降順に統一
         int[] denoms = { 10000, 5000, 1000, 500, 100, 50, 10 };
 
         int expectedTotal = 0;
@@ -523,27 +521,36 @@ public class MainView {
                     for (int d : denoms) {
                         actSum += d * actualDrawer.getOrDefault(d, 0);
                     }
+                    int diff = actSum - finalExpectedTotal;
+                    String noteText = noteField.getText().trim();
+
                     try {
                         DatabaseManager.recordShiftCheck(
                                 currentStaffId,
                                 "NEXT",
                                 finalExpectedTotal,
                                 actSum,
-                                noteField.getText().trim());
-                        // TODO: ここで GAS へ全未送信データを送信する
+                                noteText);
+
+                        // シフト点検ログをGASへ送信
+                        String nowStr = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss"));
+                        GasSyncManager.appendRowsAsync("shift_check_log", List.of(
+                                List.of(nowStr, currentStaffId, "NEXT", finalExpectedTotal, actSum, diff, noteText)
+                        ));
                     } catch (Exception ex) {
                         ex.printStackTrace();
                     }
 
-                    // ロック画面へ移行し、解除後は次の人の開始モーダルを開く
                     overlayManager.lockForShiftHandover(
                             currentStaffName,
                             "次の担当者",
                             () -> {
-                                // TODO: GAS から最新データ取得
-                                refreshData();
-                                overlayManager.unlock();
-                                openStartShiftModal();
+                                CompletableFuture.runAsync(GasSyncManager::fetchAllFromGas)
+                                        .whenComplete((v, e) -> Platform.runLater(() -> {
+                                            refreshData();
+                                            overlayManager.unlock();
+                                            openStartShiftModal();
+                                        }));
                             },
                             () -> {
                                 overlayManager.unlock();
