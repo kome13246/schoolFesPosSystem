@@ -10,7 +10,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class GasSyncManager {
 
@@ -20,24 +21,74 @@ public class GasSyncManager {
             .connectTimeout(Duration.ofSeconds(20))
             .build();
 
+    // 送信順序の逆転を防ぐ単一デーモンスレッド
+    private static final ExecutorService SYNC_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "GasSyncWorker");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private static final Object QUEUE_LOCK = new Object();
+
     private static String getGasUrl() {
         String url = DatabaseManager.getConfigString("gas_url", "").trim();
         return url.startsWith("http") ? url : "";
     }
 
     /**
+     * 未送信キューをすべてGASへ送り切る（同期実行）
+     *
+     * @return キューが空、または全件送信成功なら true / 通信失敗で未送信が残ったら false
+     */
+    public static boolean flushQueueSync() {
+        synchronized (QUEUE_LOCK) {
+            List<DatabaseManager.SyncQueueItem> pending = DatabaseManager.getPendingSyncQueue();
+            if (pending.isEmpty()) {
+                return true;
+            }
+
+            String url = getGasUrl();
+            if (url.isEmpty()) {
+                return false;
+            }
+
+            for (DatabaseManager.SyncQueueItem item : pending) {
+                try {
+                    String response = postJsonWithRetry(url, item.payloadJson, 25, 2);
+                    if (response != null && (response.contains("\"ok\"") || response.contains("\"success\""))) {
+                        DatabaseManager.deleteSyncQueueItem(item.queueId);
+                    } else {
+                        DatabaseManager.incrementSyncRetry(item.queueId);
+                        System.err.println("GASキュー送信異常レスポンス (ID=" + item.queueId + "): " + response);
+                        return false;
+                    }
+                } catch (Exception e) {
+                    DatabaseManager.incrementSyncRetry(item.queueId);
+                    System.err.println("GASキュー送信失敗・次回再送保留 (ID=" + item.queueId + "): " + e.getMessage());
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    /**
      * スプレッドシートから全シートの最新データを取得し、ローカルDBに反映する
-     * 
-     * @return 同期成功なら true、URL未設定または通信エラーなら false
+     * （未送信キューが残っている場合は先にすべて送信してから取得する）
      */
     public static boolean fetchAllFromGas() {
         String url = getGasUrl();
         if (url.isEmpty())
             return false;
 
+        // 未送信のローカル記録を先に送り切る。送信できない（オフライン等）場合は上書きを中止してローカルデータを守る
+        if (!flushQueueSync()) {
+            System.err.println("未送信データが残っているため、スプレッドシートからの上書き同期を保留しました。");
+            return false;
+        }
+
         try {
             String jsonBody = "{\"action\":\"fetch_all\"}";
-            // タイムアウト25秒・最大2回リトライで取得
             String responseText = postJsonWithRetry(url, jsonBody, 25, 2);
             Map<String, List<List<String>>> sheets = parseFetchResponse(responseText);
             if (sheets == null || sheets.isEmpty())
@@ -52,63 +103,97 @@ public class GasSyncManager {
     }
 
     /**
-     * 指定シートに複数行を非同期で追記送信する
+     * 会計データ（金銭受払・売上・売上明細）を1リクエストにまとめてキュー保存＆非同期送信する
      */
-    public static void appendRowsAsync(String sheetName, List<List<Object>> rows) {
-        String url = getGasUrl();
-        if (url.isEmpty() || rows == null || rows.isEmpty())
-            return;
-
+    public static void sendSaleAsync(
+            List<List<Object>> cashTxRows,
+            List<Object> saleRow,
+            List<List<Object>> saleItemRows) {
         StringBuilder sb = new StringBuilder();
-        sb.append("{\"action\":\"append\",\"sheet\":\"").append(escapeJson(sheetName)).append("\",\"rows\":[");
-        for (int i = 0; i < rows.size(); i++) {
-            if (i > 0)
-                sb.append(",");
-            sb.append("[");
-            List<Object> row = rows.get(i);
-            for (int j = 0; j < row.size(); j++) {
-                if (j > 0)
-                    sb.append(",");
-                Object val = row.get(j);
-                if (val == null) {
-                    sb.append("\"\"");
-                } else if (val instanceof Number || val instanceof Boolean) {
-                    sb.append(val);
-                } else {
-                    sb.append("\"").append(escapeJson(String.valueOf(val))).append("\"");
-                }
-            }
-            sb.append("]");
-        }
-        sb.append("]}");
+        sb.append("{\"action\":\"complete_sale\",");
+        sb.append("\"cash_transactions\":").append(toJsonRows(cashTxRows)).append(",");
+        sb.append("\"sale\":").append(toJsonRow(saleRow)).append(",");
+        sb.append("\"sale_items\":").append(toJsonRows(saleItemRows));
+        sb.append("}");
 
-        final String payload = sb.toString();
-        CompletableFuture.runAsync(() -> {
-            try {
-                postJsonWithRetry(url, payload, 25, 2);
-            } catch (Exception e) {
-                System.err.println("GAS送信失敗 (" + sheetName + "): " + e.getMessage());
-            }
-        });
+        enqueueAndSendAsync(sb.toString());
     }
 
     /**
-     * 売り切れ状態の切替を非同期で送信する
+     * 両替データ（金銭受払・両替ログ）を1リクエストにまとめてキュー保存＆非同期送信する
      */
-    public static void updateSoldOutAsync(int itemId, int isSoldOut) {
-        String url = getGasUrl();
-        if (url.isEmpty())
+    public static void sendExchangeAsync(
+            List<List<Object>> cashTxRows,
+            List<Object> exchangeRow) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("{\"action\":\"record_exchange\",");
+        sb.append("\"cash_transactions\":").append(toJsonRows(cashTxRows)).append(",");
+        sb.append("\"exchange\":").append(toJsonRow(exchangeRow));
+        sb.append("}");
+
+        enqueueAndSendAsync(sb.toString());
+    }
+
+    /**
+     * 指定シートに複数行をキュー保存＆非同期で追記送信する
+     */
+    public static void appendRowsAsync(String sheetName, List<List<Object>> rows) {
+        if (rows == null || rows.isEmpty())
             return;
 
-        String payload = "{\"action\":\"update_sold_out\",\"item_id\":" + itemId + ",\"is_sold_out\":" + isSoldOut
-                + "}";
-        CompletableFuture.runAsync(() -> {
-            try {
-                postJsonWithRetry(url, payload, 25, 2);
-            } catch (Exception e) {
-                System.err.println("GAS売切更新失敗: " + e.getMessage());
+        String payload = "{\"action\":\"append\",\"sheet\":\"" + escapeJson(sheetName)
+                + "\",\"rows\":" + toJsonRows(rows) + "}";
+        enqueueAndSendAsync(payload);
+    }
+
+    /**
+     * 売り切れ状態の切替をキュー保存＆非同期で送信する
+     */
+    public static void updateSoldOutAsync(int itemId, int isSoldOut) {
+        String payload = "{\"action\":\"update_sold_out\",\"item_id\":" + itemId
+                + ",\"is_sold_out\":" + isSoldOut + "}";
+        enqueueAndSendAsync(payload);
+    }
+
+    /**
+     * 送信前にローカルDBの sync_queue へ保存し、単一ワーカースレッドで順次送信する
+     */
+    private static void enqueueAndSendAsync(String payload) {
+        DatabaseManager.enqueueSyncPayload(payload);
+        SYNC_EXECUTOR.submit(GasSyncManager::flushQueueSync);
+    }
+
+    private static String toJsonRows(List<List<Object>> rows) {
+        if (rows == null || rows.isEmpty())
+            return "[]";
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < rows.size(); i++) {
+            if (i > 0)
+                sb.append(",");
+            sb.append(toJsonRow(rows.get(i)));
+        }
+        sb.append("]");
+        return sb.toString();
+    }
+
+    private static String toJsonRow(List<Object> row) {
+        if (row == null || row.isEmpty())
+            return "[]";
+        StringBuilder sb = new StringBuilder("[");
+        for (int j = 0; j < row.size(); j++) {
+            if (j > 0)
+                sb.append(",");
+            Object val = row.get(j);
+            if (val == null) {
+                sb.append("\"\"");
+            } else if (val instanceof Number || val instanceof Boolean) {
+                sb.append(val);
+            } else {
+                sb.append("\"").append(escapeJson(String.valueOf(val))).append("\"");
             }
-        });
+        }
+        sb.append("]");
+        return sb.toString();
     }
 
     /**
@@ -185,7 +270,7 @@ public class GasSyncManager {
 
             List<List<String>> rows = new ArrayList<>();
             if (pos[0] < json.length() && json.charAt(pos[0]) == '[') {
-                pos[0]++; // 外側の '['
+                pos[0]++;
                 while (pos[0] < json.length()) {
                     skipWhitespace(json, pos);
                     if (json.charAt(pos[0]) == ']') {
@@ -197,7 +282,7 @@ public class GasSyncManager {
                         continue;
                     }
                     if (json.charAt(pos[0]) == '[') {
-                        pos[0]++; // 行の '['
+                        pos[0]++;
                         List<String> row = new ArrayList<>();
                         while (pos[0] < json.length()) {
                             skipWhitespace(json, pos);
@@ -271,13 +356,12 @@ public class GasSyncManager {
     public static boolean resetLogsOnGas(String initId, String createdAt, String staffName) {
         String url = getGasUrl();
         try {
-            // ※既存のPOST送信処理に合わせて JSON ペイロードを送信してください
             String jsonBody = String.format(
                     "{\"action\":\"resetLogs\",\"initRow\":[\"%s\",\"%s\",\"%s\"]}",
                     escapeJson(initId), escapeJson(createdAt), escapeJson(staffName));
-            String response = postJsonWithRetry(url, jsonBody, 25, 2); // 既存のPOST送信メソッドを呼び出し
-            // "ok" と "success" のどちらで返ってきても成功扱いにする
+            String response = postJsonWithRetry(url, jsonBody, 25, 2);
             if (response != null && (response.contains("\"ok\"") || response.contains("\"success\""))) {
+                DatabaseManager.clearSyncQueue();
                 return true;
             }
             System.err.println("[GAS resetLogs error] response=" + response);
@@ -288,4 +372,17 @@ public class GasSyncManager {
         }
     }
 
+    /**
+     * 未送信キューをすべて送信し、全件完了したかを非同期で返す（PC終了前の確認用）
+     */
+    public static java.util.concurrent.CompletableFuture<Boolean> flushQueueAsync() {
+        return java.util.concurrent.CompletableFuture.supplyAsync(GasSyncManager::flushQueueSync);
+    }
+
+    /**
+     * スプレッドシートから最新データを非同期で同期する（同一PCでの交代開始用）
+     */
+    public static java.util.concurrent.CompletableFuture<Boolean> fetchAllFromGasAsync() {
+        return java.util.concurrent.CompletableFuture.supplyAsync(GasSyncManager::fetchAllFromGas);
+    }
 }

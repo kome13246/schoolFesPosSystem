@@ -88,6 +88,16 @@ public class DatabaseManager {
         }
     }
 
+    public static class SyncQueueItem {
+        public final long queueId;
+        public final String payloadJson;
+
+        public SyncQueueItem(long queueId, String payloadJson) {
+            this.queueId = queueId;
+            this.payloadJson = payloadJson;
+        }
+    }
+
     private static class CashTxResult {
         final String txId;
         final List<Object> gasRow;
@@ -103,7 +113,11 @@ public class DatabaseManager {
     // =========================================================================
 
     public static Connection getConnection() throws SQLException {
-        return DriverManager.getConnection(DB_URL);
+        Connection conn = DriverManager.getConnection(DB_URL);
+        try (Statement stmt = conn.createStatement()) {
+            stmt.execute("PRAGMA busy_timeout = 5000;");
+        }
+        return conn;
     }
 
     /**
@@ -260,6 +274,7 @@ public class DatabaseManager {
                             note TEXT
                         )
                     """);
+
             // 10. 初期化実行ログ（初期化時もクリア対象外）
             stmt.execute("""
                         CREATE TABLE IF NOT EXISTS init_log (
@@ -268,7 +283,89 @@ public class DatabaseManager {
                             staff_name TEXT NOT NULL
                         )
                     """);
+
+            // 11. オフライン・通信失敗時の未送信キュー
+            stmt.execute("""
+                        CREATE TABLE IF NOT EXISTS sync_queue (
+                            queue_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            created_at TEXT NOT NULL,
+                            payload_json TEXT NOT NULL,
+                            retry_count INTEGER NOT NULL DEFAULT 0
+                        )
+                    """);
         }
+    }
+
+    // =========================================================================
+    // 未送信キュー（sync_queue）操作
+    // =========================================================================
+
+    public static void enqueueSyncPayload(String payloadJson) {
+        String sql = "INSERT INTO sync_queue(created_at, payload_json, retry_count) VALUES(?, ?, 0)";
+        try (Connection conn = getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, nowString());
+            ps.setString(2, payloadJson);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            System.err.println("未送信キュー保存エラー: " + e.getMessage());
+        }
+    }
+
+    public static List<SyncQueueItem> getPendingSyncQueue() {
+        List<SyncQueueItem> list = new ArrayList<>();
+        String sql = "SELECT queue_id, payload_json FROM sync_queue ORDER BY queue_id ASC";
+        try (Connection conn = getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                list.add(new SyncQueueItem(rs.getLong("queue_id"), rs.getString("payload_json")));
+            }
+        } catch (SQLException e) {
+            System.err.println("未送信キュー取得エラー: " + e.getMessage());
+        }
+        return list;
+    }
+
+    public static void deleteSyncQueueItem(long queueId) {
+        String sql = "DELETE FROM sync_queue WHERE queue_id = ?";
+        try (Connection conn = getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, queueId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            System.err.println("未送信キュー削除エラー: " + e.getMessage());
+        }
+    }
+
+    public static void incrementSyncRetry(long queueId) {
+        String sql = "UPDATE sync_queue SET retry_count = retry_count + 1 WHERE queue_id = ?";
+        try (Connection conn = getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, queueId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            System.err.println("未送信キューリトライ更新エラー: " + e.getMessage());
+        }
+    }
+
+    public static void clearSyncQueue() {
+        try (Connection conn = getConnection(); Statement stmt = conn.createStatement()) {
+            stmt.execute("DELETE FROM sync_queue");
+        } catch (SQLException e) {
+            System.err.println("未送信キュー全削除エラー: " + e.getMessage());
+        }
+    }
+
+    public static int getPendingSyncCount() {
+        String sql = "SELECT COUNT(*) AS cnt FROM sync_queue";
+        try (Connection conn = getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            if (rs.next()) {
+                return rs.getInt("cnt");
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return 0;
     }
 
     // =========================================================================
@@ -294,6 +391,7 @@ public class DatabaseManager {
                 stmt.execute("DELETE FROM exchange_log");
                 stmt.execute("DELETE FROM expense_log");
                 stmt.execute("DELETE FROM shift_check_log");
+                stmt.execute("DELETE FROM sync_queue");
 
                 // 1. config.csv
                 for (String[] row : readCsv(INIT_DIR + "/config.csv")) {
@@ -458,11 +556,14 @@ public class DatabaseManager {
     public static List<StaffMember> getStaffList() {
         List<StaffMember> list = new ArrayList<>();
         String sql = "SELECT staff_id, name FROM staff ORDER BY staff_id";
-        try (Connection conn = getConnection();
-                Statement stmt = conn.createStatement();
-                ResultSet rs = stmt.executeQuery(sql)) {
-            while (rs.next()) {
-                list.add(new StaffMember(rs.getString("staff_id"), rs.getString("name")));
+        try {
+            initTables();
+            try (Connection conn = getConnection();
+                    Statement stmt = conn.createStatement();
+                    ResultSet rs = stmt.executeQuery(sql)) {
+                while (rs.next()) {
+                    list.add(new StaffMember(rs.getString("staff_id"), rs.getString("name")));
+                }
             }
         } catch (SQLException e) {
             e.printStackTrace();
@@ -526,10 +627,6 @@ public class DatabaseManager {
     // 金銭受払ログ ＆ 残高復元（PC間同期のコアロジック）
     // =========================================================================
 
-    /**
-     * 金銭受払ログ（cash_transactions）に1レコード挿入し、IDとGAS送信用の行データを返す
-     * （順序逆転・ロールバック誤送信を防ぐため、GAS送信は呼び出し元でコミット後に一括実行する）
-     */
     private static CashTxResult insertCashTransaction(
             Connection conn,
             String createdAt,
@@ -586,7 +683,6 @@ public class DatabaseManager {
                 for (int d : DENOMINATIONS)
                     restored.put(d, 0);
 
-                // 1. 初期準備金を取得
                 try (Statement stmt = conn.createStatement();
                         ResultSet rs = stmt.executeQuery("SELECT denomination, count FROM initial_cash_drawer")) {
                     while (rs.next()) {
@@ -594,7 +690,6 @@ public class DatabaseManager {
                     }
                 }
 
-                // 2. 全受払ログの増減を合算
                 String sumSql = """
                             SELECT
                                 COALESCE(SUM(c10000), 0) AS s10000,
@@ -619,7 +714,6 @@ public class DatabaseManager {
                     }
                 }
 
-                // 3. cash_drawer を更新
                 for (Map.Entry<Integer, Integer> entry : restored.entrySet()) {
                     try (PreparedStatement ps = conn.prepareStatement(
                             "INSERT OR REPLACE INTO cash_drawer(denomination, count) VALUES(?, ?)")) {
@@ -643,7 +737,6 @@ public class DatabaseManager {
         try (Connection conn = getConnection()) {
             conn.setAutoCommit(false);
             try {
-                // 売上明細とレシピから材料ごとの総消費量を引く
                 String consumeSql = """
                             SELECT mi.ing_id, COALESCE(SUM(si.quantity * mi.required_qty), 0) AS used
                             FROM sale_items si
@@ -662,7 +755,6 @@ public class DatabaseManager {
                     }
                 }
 
-                // 補充ログから追加数量を足す
                 String addSql = """
                             SELECT ing_id, COALESCE(SUM(added_qty), 0) AS added
                             FROM expense_log
@@ -688,7 +780,7 @@ public class DatabaseManager {
     }
 
     /**
-     * GASから取得した全12シートのデータをローカルDBへ上書き反映し、現金残高と材料在庫を復元する
+     * GASから取得した全13シートのデータをローカルDBへ上書き反映し、現金残高と材料在庫を復元する
      */
     public static void applySyncedData(Map<String, List<List<String>>> sheets) throws SQLException {
         initTables();
@@ -698,7 +790,7 @@ public class DatabaseManager {
                 String[] tables = {
                         "config", "staff", "menu", "ingredients", "menu_ingredients",
                         "initial_cash_drawer", "cash_transactions", "sales", "sale_items",
-                        "exchange_log", "expense_log", "shift_check_log","init_log"
+                        "exchange_log", "expense_log", "shift_check_log", "init_log"
                 };
                 for (String t : tables) {
                     stmt.execute("DELETE FROM " + t);
@@ -779,7 +871,6 @@ public class DatabaseManager {
                 throw ex;
             }
         }
-        // ログから現金残高と材料在庫を復元
         recalculateCashDrawerFromLogs();
         recalculateIngredientsFromLogs();
     }
@@ -825,9 +916,6 @@ public class DatabaseManager {
     // 会計処理（金銭受払ログ ＋ 売上ログ ＋ 在庫減算）
     // =========================================================================
 
-    /**
-     * 既存コード互換用（staffId 未指定時は "S00" で記録）
-     */
     public static void completeSale(
             Map<Integer, Integer> cart,
             int totalAmount,
@@ -839,7 +927,7 @@ public class DatabaseManager {
     }
 
     /**
-     * 新仕様：受取ID・お釣りID・係IDを紐づけて売上を確定する
+     * 受取ID・お釣りID・係IDを紐づけて売上を確定し、1リクエストにまとめてGASへ送信する
      */
     public static void completeSale(
             Map<Integer, Integer> cart,
@@ -912,10 +1000,8 @@ public class DatabaseManager {
                         ps.executeUpdate();
                     }
 
-                    // GAS送信用の明細行をリストに溜める
                     saleItemRows.add(List.of(saleId, itemId, qty, subtotal));
 
-                    // レシピに応じて材料を減算
                     try (PreparedStatement psIng = conn.prepareStatement(
                             "SELECT ing_id, required_qty FROM menu_ingredients WHERE item_id = ?")) {
                         psIng.setInt(1, itemId);
@@ -956,22 +1042,15 @@ public class DatabaseManager {
             }
         }
 
-        // 6. DB確定後にGASへ非同期送信（売上受取とお釣りを1回にまとめて順序逆転を防止）
-        if (!cashTxRows.isEmpty()) {
-            GasSyncManager.appendRowsAsync("cash_transactions", cashTxRows);
-        }
-
-        GasSyncManager.appendRowsAsync("sales", List.of(List.of(
+        // 6. DB確定後に1リクエストにまとめてキュー保存＆非同期送信
+        List<Object> saleRow = List.of(
                 saleId,
                 now,
                 totalAmount,
                 receivedTxId,
                 changeTxId == null ? "" : changeTxId,
-                safeStaffId)));
-
-        if (!saleItemRows.isEmpty()) {
-            GasSyncManager.appendRowsAsync("sale_items", saleItemRows);
-        }
+                safeStaffId);
+        GasSyncManager.sendSaleAsync(cashTxRows, saleRow, saleItemRows);
     }
 
     private static int getMenuPrice(Connection conn, int itemId) throws SQLException {
@@ -1013,7 +1092,7 @@ public class DatabaseManager {
                 hasIn = true;
             } else if (diff < 0) {
                 inDelta.put(d, 0);
-                outDelta.put(d, diff); // マイナス値で記録
+                outDelta.put(d, diff);
                 hasOut = true;
             } else {
                 inDelta.put(d, 0);
@@ -1022,7 +1101,7 @@ public class DatabaseManager {
         }
 
         if (!hasIn && !hasOut)
-            return; // 変更なし
+            return;
 
         String inTxId = null;
         String outTxId = null;
@@ -1072,13 +1151,15 @@ public class DatabaseManager {
             }
         }
 
-        // DB確定後にGASへ一括送信
-        if (!cashTxRows.isEmpty()) {
-            GasSyncManager.appendRowsAsync("cash_transactions", cashTxRows);
-        }
-        GasSyncManager.appendRowsAsync("exchange_log", List.of(List.of(
-                exchangeId, now, inTxId == null ? "" : inTxId, outTxId == null ? "" : outTxId, diffAmount,
-                safeStaff)));
+        // DB確定後に1リクエストにまとめてキュー保存＆非同期送信
+        List<Object> exchangeRow = List.of(
+                exchangeId,
+                now,
+                inTxId == null ? "" : inTxId,
+                outTxId == null ? "" : outTxId,
+                diffAmount,
+                safeStaff);
+        GasSyncManager.sendExchangeAsync(cashTxRows, exchangeRow);
     }
 
     public static List<String> getExchangeLogs() {
@@ -1144,7 +1225,6 @@ public class DatabaseManager {
                     ps.executeUpdate();
                 }
 
-                // 補充または追加費用が発生した場合に経費ログへ記録
                 if (addedQty > 0 || costAmount > 0) {
                     String expSql = """
                                 INSERT INTO expense_log(expense_id, created_at, ing_id, ing_name, added_qty, cost_amount, staff_id)
@@ -1175,9 +1255,6 @@ public class DatabaseManager {
         }
     }
 
-    /**
-     * 追加仕入れ費用の累計額を取得する
-     */
     public static int getTotalAdditionalExpense() {
         String sql = "SELECT COALESCE(SUM(cost_amount), 0) AS total FROM expense_log";
         try (Connection conn = getConnection();
@@ -1191,17 +1268,11 @@ public class DatabaseManager {
         return 0;
     }
 
-    /**
-     * 総仕入れコスト（初期費用 ＋ 追加費用の累計）を取得する
-     */
     public static int getTotalCost() {
         int initialCost = getConfigInt("initial_cost", 15000);
         return initialCost + getTotalAdditionalExpense();
     }
 
-    /**
-     * 直近の材料補充・追加費用履歴を取得する
-     */
     public static List<String> getExpenseLogs() {
         List<String> logs = new ArrayList<>();
         String sql = "SELECT created_at, ing_name, added_qty, cost_amount, staff_id FROM expense_log ORDER BY created_at DESC LIMIT 30";
@@ -1362,9 +1433,9 @@ public class DatabaseManager {
     public static Map<Integer, Integer> getMenuSalesCountMap() {
         Map<Integer, Integer> map = new LinkedHashMap<>();
         String sql = "SELECT item_id, COALESCE(SUM(quantity), 0) AS total_qty FROM sale_items GROUP BY item_id";
-        try (java.sql.Connection conn = getConnection();
-             java.sql.PreparedStatement pstmt = conn.prepareStatement(sql);
-             java.sql.ResultSet rs = pstmt.executeQuery()) {
+        try (Connection conn = getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql);
+             ResultSet rs = pstmt.executeQuery()) {
             while (rs.next()) {
                 map.put(rs.getInt("item_id"), rs.getInt("total_qty"));
             }
@@ -1376,7 +1447,6 @@ public class DatabaseManager {
 
     /**
      * 材料在庫から逆算した商品ごとの提供可能残数とボトルネック材料名を返す
-     * 戻り値例: "提供可能：あと23食（ネギ基準）"
      */
     public static Map<Integer, String> getMenuMaxServingsMap() {
         Map<Integer, String> result = new LinkedHashMap<>();
@@ -1387,9 +1457,9 @@ public class DatabaseManager {
             WHERE mi.required_qty > 0
             ORDER BY mi.item_id ASC, i.ing_id ASC
             """;
-        try (java.sql.Connection conn = getConnection();
-             java.sql.PreparedStatement pstmt = conn.prepareStatement(sql);
-             java.sql.ResultSet rs = pstmt.executeQuery()) {
+        try (Connection conn = getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql);
+             ResultSet rs = pstmt.executeQuery()) {
 
             Map<Integer, Integer> minServings = new LinkedHashMap<>();
             Map<Integer, String> bottleneckName = new LinkedHashMap<>();
