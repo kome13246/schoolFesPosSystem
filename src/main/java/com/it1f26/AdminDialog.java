@@ -13,20 +13,24 @@ import javafx.scene.control.ListView;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TextField;
+import javafx.scene.control.TextFormatter;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
-import javafx.scene.control.TextFormatter;
 
 public class AdminDialog {
 
-    private static final int[] DENOMINATIONS = { 10000, 5000, 1000, 500, 100, 50, 10 };
+    // 両替対応金種（10円〜1000円・昇順）
+    private static final int[] EXCHANGE_DENOMINATIONS = { 10, 50, 100, 500, 1000 };
     private String currentStaffName = "";
     private String currentStaffId = "S00";
 
     public void show(ModalOverlayManager overlayManager, String staffId, String staffName, Runnable onUpdated) {
+        this.currentStaffId = (staffId == null || staffId.isEmpty()) ? "S00" : staffId;
+        this.currentStaffName = (staffName == null) ? "" : staffName;
+
         TabPane tabPane = new TabPane();
         tabPane.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
 
@@ -49,7 +53,7 @@ public class AdminDialog {
                 960, 700);
     }
 
-private VBox createStockTabContent() {
+    private VBox createStockTabContent() {
         VBox container = new VBox(10);
         container.setPadding(new Insets(16));
 
@@ -84,7 +88,7 @@ private VBox createStockTabContent() {
             stockLabel.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-min-width: 85;");
 
             // 誤入力修正用の -1 ボタン
-            Button minus1Btn = new Button("-1");
+/*             Button minus1Btn = new Button("-1");
             minus1Btn.setStyle("-fx-font-size: 12px;");
             minus1Btn.setOnAction(e -> {
                 if (currentStock[0] > 0) {
@@ -93,7 +97,7 @@ private VBox createStockTabContent() {
                     stockLabel.setText("残り：" + currentStock[0]);
                 }
             });
-
+*/
             Label qtyCaption = new Label("追加数:");
             qtyCaption.setStyle("-fx-font-size: 12px; -fx-text-fill: #555555;");
 
@@ -163,7 +167,7 @@ private VBox createStockTabContent() {
             });
 
             row.getChildren().addAll(
-                    nameLabel, spacer, stockLabel, minus1Btn,
+                    nameLabel, spacer, stockLabel,
                     qtyCaption, qtyStepper, costCaption, costField, yenLabel, commitBtn);
             container.getChildren().add(row);
         }
@@ -174,6 +178,7 @@ private VBox createStockTabContent() {
 
         return container;
     }
+
     private VBox createSoldOutTabContent() {
         VBox container = new VBox(12);
         container.setPadding(new Insets(16));
@@ -233,17 +238,17 @@ private VBox createStockTabContent() {
     }
 
     /**
-     * タブ3：レジ内現金の枚数修正・両替（担当者記録＆履歴表示付き）
+     * タブ3：レジ内現金の枚数修正・両替（10円〜1000円昇順・担当者記録付き）
      */
     private VBox createCashTabContent() {
         VBox container = new VBox(10);
         container.setPadding(new Insets(16));
 
-        // 担当者入力欄
+        // 担当者入力欄（初期値は空欄）
         Label staffLabel = new Label("両替を行った人（必須）：");
         staffLabel.setStyle("-fx-font-size: 14px; -fx-font-weight: bold;");
 
-        TextField staffField = new TextField(currentStaffName); // 現在の会計係を初期セット（別人が両替する場合は書き換え可）
+        TextField staffField = new TextField("");
         staffField.setPromptText("両替を行った人の氏名");
         staffField.setPrefWidth(220);
 
@@ -260,23 +265,25 @@ private VBox createStockTabContent() {
         Label afterLabel = new Label("変更後のレジ内合計：" + initialTotal[0] + "円（差額：0円）");
         afterLabel.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #2E7D32;");
 
+        // 10円〜1000円の5金種を昇順で横1列配置
         GridPane grid = new GridPane();
-        grid.setHgap(10);
+        grid.setHgap(12);
         grid.setVgap(8);
+        grid.setAlignment(Pos.CENTER_LEFT);
 
         int col = 0;
-        for (int denom : DENOMINATIONS) {
-            VBox cell = new VBox(4);
+        for (int denom : EXCHANGE_DENOMINATIONS) {
+            VBox cell = new VBox(6);
             cell.setAlignment(Pos.CENTER);
-            cell.setPadding(new Insets(6));
+            cell.setPadding(new Insets(8, 12, 8, 12));
             cell.setStyle(
                     "-fx-background-color: white; -fx-border-color: #DCE1E7; -fx-border-radius: 6; -fx-background-radius: 6;");
 
             Label dLabel = new Label(denom + "円");
-            dLabel.setStyle("-fx-font-weight: bold;");
+            dLabel.setStyle("-fx-font-size: 15px; -fx-font-weight: bold;");
 
             int initialCount = editingDrawer.getOrDefault(denom, 0);
-            HBox stepper = ModalOverlayManager.createNumberStepper(initialCount, 54, newCount -> {
+            HBox stepper = ModalOverlayManager.createNumberStepper(initialCount, 58, newCount -> {
                 editingDrawer.put(denom, newCount);
                 updateDiffLabel(initialTotal[0], editingDrawer, afterLabel);
             });
@@ -290,12 +297,12 @@ private VBox createStockTabContent() {
         Label historyTitle = new Label("直近の両替履歴：");
         historyTitle.setStyle("-fx-font-size: 13px; -fx-font-weight: bold;");
         ListView<String> historyList = new ListView<>();
-        historyList.setPrefHeight(110);
+        historyList.setPrefHeight(120);
         historyList.getItems().setAll(DatabaseManager.getExchangeLogs());
 
         Button saveBtn = new Button("この内容で両替・現金更新を確定する");
         saveBtn.setStyle(
-                "-fx-background-color: #1E88E5; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 8 18 8 18;");
+                "-fx-background-color: #1E88E5; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 8 18;");
         saveBtn.setOnAction(e -> {
             String staffName = staffField.getText().trim();
             if (staffName.isEmpty()) {
@@ -307,11 +314,9 @@ private VBox createStockTabContent() {
             }
 
             try {
-                // 入力された名前から staff_id を取得（未登録の別人なら自動登録）
                 DatabaseManager.StaffMember execStaff = DatabaseManager.findOrCreateStaff(staffName);
                 DatabaseManager.updateCashDrawer(editingDrawer, execStaff.staffId);
 
-                // 確定後の状態を基準に更新し、履歴リストを再読み込み
                 initialTotal[0] = calcTotal(editingDrawer);
                 beforeLabel.setText("変更前のレジ内合計：" + initialTotal[0] + "円");
                 updateDiffLabel(initialTotal[0], editingDrawer, afterLabel);
@@ -328,6 +333,7 @@ private VBox createStockTabContent() {
                 err.showAndWait();
             }
         });
+
         container.getChildren().addAll(staffBox, beforeLabel, afterLabel, grid, saveBtn, historyTitle, historyList);
         return container;
     }

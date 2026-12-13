@@ -38,6 +38,7 @@ public class DatabaseManager {
             e.printStackTrace();
         }
     }
+
     // =========================================================================
     // データモデルクラス
     // =========================================================================
@@ -84,6 +85,16 @@ public class DatabaseManager {
         @Override
         public String toString() {
             return staffId + " : " + name;
+        }
+    }
+
+    private static class CashTxResult {
+        final String txId;
+        final List<Object> gasRow;
+
+        CashTxResult(String txId, List<Object> gasRow) {
+            this.txId = txId;
+            this.gasRow = gasRow;
         }
     }
 
@@ -508,12 +519,10 @@ public class DatabaseManager {
     // =========================================================================
 
     /**
-     * 金銭受払ログ（cash_transactions）に1レコード追記する
-     *
-     * @param deltaMap 増減枚数（入金はプラス、出金はマイナス）
-     * @return 発行された tx_id
+     * 金銭受払ログ（cash_transactions）に1レコード挿入し、IDとGAS送信用の行データを返す
+     * （順序逆転・ロールバック誤送信を防ぐため、GAS送信は呼び出し元でコミット後に一括実行する）
      */
-    private static String insertCashTransaction(
+    private static CashTxResult insertCashTransaction(
             Connection conn,
             String createdAt,
             String txType,
@@ -551,12 +560,11 @@ public class DatabaseManager {
             ps.executeUpdate();
         }
 
-        // スプレッドシートの cash_transactions シートへ追記送信
-        GasSyncManager.appendRowsAsync("cash_transactions", List.of(List.of(
+        List<Object> gasRow = List.of(
                 txId, createdAt, txType,
-                c10000, c5000, c1000, c500, c100, c50, c10, total)));
+                c10000, c5000, c1000, c500, c100, c50, c10, total);
 
-        return txId;
+        return new CashTxResult(txId, gasRow);
     }
 
     /**
@@ -835,13 +843,16 @@ public class DatabaseManager {
 
         String receivedTxId;
         String changeTxId = null;
+        List<List<Object>> cashTxRows = new ArrayList<>();
         List<List<Object>> saleItemRows = new ArrayList<>();
 
         try (Connection conn = getConnection()) {
             conn.setAutoCommit(false);
             try {
                 // 1. 受取金を「金銭受払ログ」に登録（プラス値）
-                receivedTxId = insertCashTransaction(conn, now, "売上受取", receivedCash);
+                CashTxResult receivedTx = insertCashTransaction(conn, now, "売上受取", receivedCash);
+                receivedTxId = receivedTx.txId;
+                cashTxRows.add(receivedTx.gasRow);
 
                 // 2. お釣りがある場合はマイナス値に変換して「金銭受払ログ」に登録
                 if (changeAmount > 0 && returnMap != null) {
@@ -849,7 +860,9 @@ public class DatabaseManager {
                     for (int d : DENOMINATIONS) {
                         negativeReturn.put(d, -Math.abs(returnMap.getOrDefault(d, 0)));
                     }
-                    changeTxId = insertCashTransaction(conn, now, "お釣り", negativeReturn);
+                    CashTxResult changeTx = insertCashTransaction(conn, now, "お釣り", negativeReturn);
+                    changeTxId = changeTx.txId;
+                    cashTxRows.add(changeTx.gasRow);
                 }
 
                 // 3. 売上ログ（sales）に登録
@@ -930,7 +943,11 @@ public class DatabaseManager {
             }
         }
 
-        // 6. DB確定後にGASへ非同期送信
+        // 6. DB確定後にGASへ非同期送信（売上受取とお釣りを1回にまとめて順序逆転を防止）
+        if (!cashTxRows.isEmpty()) {
+            GasSyncManager.appendRowsAsync("cash_transactions", cashTxRows);
+        }
+
         GasSyncManager.appendRowsAsync("sales", List.of(List.of(
                 saleId,
                 now,
@@ -994,11 +1011,23 @@ public class DatabaseManager {
         if (!hasIn && !hasOut)
             return; // 変更なし
 
+        String inTxId = null;
+        String outTxId = null;
+        List<List<Object>> cashTxRows = new ArrayList<>();
+
         try (Connection conn = getConnection()) {
             conn.setAutoCommit(false);
             try {
-                String inTxId = hasIn ? insertCashTransaction(conn, now, "両替入", inDelta) : null;
-                String outTxId = hasOut ? insertCashTransaction(conn, now, "両替出", outDelta) : null;
+                if (hasIn) {
+                    CashTxResult inTx = insertCashTransaction(conn, now, "両替入", inDelta);
+                    inTxId = inTx.txId;
+                    cashTxRows.add(inTx.gasRow);
+                }
+                if (hasOut) {
+                    CashTxResult outTx = insertCashTransaction(conn, now, "両替出", outDelta);
+                    outTxId = outTx.txId;
+                    cashTxRows.add(outTx.gasRow);
+                }
 
                 String exSql = """
                             INSERT INTO exchange_log(exchange_id, created_at, in_tx_id, out_tx_id, diff_amount, staff_id)
@@ -1024,14 +1053,19 @@ public class DatabaseManager {
                 }
 
                 conn.commit();
-                GasSyncManager.appendRowsAsync("exchange_log", List.of(List.of(
-                        exchangeId, now, inTxId == null ? "" : inTxId, outTxId == null ? "" : outTxId, diffAmount,
-                        safeStaff)));
             } catch (SQLException ex) {
                 conn.rollback();
                 throw ex;
             }
         }
+
+        // DB確定後にGASへ一括送信
+        if (!cashTxRows.isEmpty()) {
+            GasSyncManager.appendRowsAsync("cash_transactions", cashTxRows);
+        }
+        GasSyncManager.appendRowsAsync("exchange_log", List.of(List.of(
+                exchangeId, now, inTxId == null ? "" : inTxId, outTxId == null ? "" : outTxId, diffAmount,
+                safeStaff)));
     }
 
     public static List<String> getExchangeLogs() {
@@ -1077,11 +1111,11 @@ public class DatabaseManager {
         String now = nowString();
         String expenseId = generateId("EP");
         String safeStaff = (staffId == null || staffId.isEmpty()) ? "S00" : staffId;
+        String ingName = "";
 
         try (Connection conn = getConnection()) {
             conn.setAutoCommit(false);
             try {
-                String ingName = "";
                 try (PreparedStatement ps = conn.prepareStatement("SELECT name FROM ingredients WHERE ing_id = ?")) {
                     ps.setInt(1, ingId);
                     try (ResultSet rs = ps.executeQuery()) {
@@ -1116,14 +1150,15 @@ public class DatabaseManager {
                 }
 
                 conn.commit();
-                if (addedQty > 0 || costAmount > 0) {
-                    GasSyncManager.appendRowsAsync("expense_log", List.of(List.of(
-                            expenseId, now, ingId, ingName, addedQty, costAmount, safeStaff)));
-                }
             } catch (SQLException ex) {
                 conn.rollback();
                 throw ex;
             }
+        }
+
+        if (addedQty > 0 || costAmount > 0) {
+            GasSyncManager.appendRowsAsync("expense_log", List.of(List.of(
+                    expenseId, now, ingId, ingName, addedQty, costAmount, safeStaff)));
         }
     }
 
@@ -1327,10 +1362,6 @@ public class DatabaseManager {
     }
 
     /**
-     * 材料在庫から逆算した商品ごとの提供可能残数とボトルネック材料名を返す
-     * 戻り値例: "提供可能：あと26食（ネギ基準）"
-     */
-/**
      * 材料在庫から逆算した商品ごとの提供可能残数とボトルネック材料名を返す
      * 戻り値例: "提供可能：あと23食（ネギ基準）"
      */
