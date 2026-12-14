@@ -2,20 +2,17 @@
 基本画面を構成する機能です。以下はクラスとメソッドについて書いています。
 
 
-## 環境変数
-targetRemainLabel・・・<br>
-profitRemainLabel・・・<br>
-currentProfitLabel・・・<br>
-currentSalesLabel・・・<br>
-overlayManager・・・<br>
-currentStaffName・・・<br>
-currentStaffId・・・<br>
-currentStaffLabel・・・<br>
-cart・・・<br>
-cachedMenuList・・・<br>
-menuContainer・・・<br>
-cashGrid・・・<br>
-catTotalLabel・・・
+## 変数一覧
+currentProfitLabel・・・現状の収支<br>
+currentSalesLabel・・・現状の売上合計<br>
+overlayManager・・・画面構成を格納するパッケージ内の独自クラス<br>
+currentStaffName・・・担当中スタッフの名前<br>
+currentStaffId・・・担当中スタッフのstaffId<br>
+cart・・・選択中の商品情報を保持<br>
+cachedMenuList・・・DBから受け取ったメニュー情報を格納する<br>
+menuContainer・・・メニューカード一覧を格納するHbox<br>
+cashGrid・・・残金表<br>
+catTotalLabel・・・カート内商品の合計金額
 
 
 ## メソッド createView
@@ -128,3 +125,102 @@ DatabaseManagerのMenuItemクラスのインスタンスを引数:itemとして�
 ↓<br>
 label:warningLabelには在庫量に問題があれば"＊在庫に注意"を問題がなければ空文字を格納<br>
 ↓<br>
+作成した要素をcardに入れて作成されたcardを返す<br>
+
+
+## メソッド　refreshData
+各情報を更新する。<br>
+
+### 処理の流れ
+更新系のメソッド(rebuildMenuCards,rebuildCashGrid,updateCartTotal)を呼び出す。<br>
+↓<br>
+databaseManagerから得る情報などから総売り上げ、総売上個数、現在収支を計算しlabelの情報を置き換える
+
+
+## メソッド　openStartShiftModal
+起動時画面を開かせるメソッド。
+
+### 処理の流れ
+案内表示、テキストボックス、読み込み中メッセージを作成してVBox:bodyに入れておく。<br>
+↓<br>
+overlayManagerのshowModalメソッドをタイトル、body、次に進むボタンのメッセージ、ボタンが押された際の挙動を引数として呼び出す。<br>
+
+#### ボタンが押されたときの挙動<br>
+もう情報をロード中<br>
+→空値をretrurn<br>
+
+テキストボックスが空<br>
+→テキストボックスの入力を促すエラーメッセージを表示<br>
+
+上記二つに該当しない<br>
+→テキストボックスを無効化、読み込み中表示を表示させる<br>
+↓<br>
+「completableFuture.supplyAsync」を実行する処理と完了時処理を引数として与えて実行<br>
+
+##### completableFuture.supplyAsyncの引数とする処理
+・実行する処理<br>
+gasSyncManagerのfetchAllFromGasを呼び出す。返り値として返すデータを取得できたかの論理型をsyncedに格納<br>
+↓<br>
+DataBaseManagerのfindOrCreateStaffをテキストボックスに入力された値を引数として呼び出す。返り値としである既存のstaffmemberインスタンスまたは新規staffmemberインスタンスをstaffに格納<br>
+↓<br>
+syncedとstaffを格納したObject[]を新しく生成し、返り値とする。<br>
+
+・完了時処理<br>
+Platform.runLaterから以下を呼び出す<br>
+
+読み込み中表示の非表示化、テキストボックスの無効化を切る<br>
+↓<br>
+もし、exが空でなければ、exをエラーとしてprintStackTraceを呼び出し、errorLabelの文面をセットしたのち空値を返す
+↓<br>
+syncedにres[0](実行する処理のsynced)を格納、staffにres[1](実行する処理のstaff)を格納<br>
+↓<br>
+もしsyncedがfalse(=データ同期に失敗した)なら、Alertとして接続失敗した故オフラインで開始することを表示し、オフラインで開始する<br>
+↓<br>
+staffのstaffIdとnameをインスタンスのCurrentStaffIdとcurrentStaffNameとして格納し、スタッフ名Labelが空値でなければstaff.nameを表示する文面に適用させる<br>
+↓<br>
+refreshDataを呼び出す<br>
+↓<br>
+このポップアップを閉じる<br>
+
+
+## メソッド　openShiftHandoverModal
+シフト交代ポップアップを表示する<br>
+
+### 処理の流れ
+DatabaseManagerのgetCashDrawerを呼び出し、返り値のレジ内残高情報をexpectedDrawerに格納<br>
+↓<br>
+確認した後の実値入力用Map:actualDrawerにexpectedDrawerの内容を格納しておく。<br>
+↓<br>
+理論残高(=db情報から計算した残高)と実測合計(=actualDrawerから計算した残高)のlabelを準備<br>
+↓<br>
+actualDrawerのgetOrDefaultを呼び出して、各紙幣・硬貨のカードを構成<br>
+↓<br>
+備考用のテキストボックスを準備<br>
+↓<br>
+bodyに各情報を格納する<br>
+↓<br>
+overlayManagerのshowModalをタイトル、body（画面情報）、レジに戻るボタンとポップアップを閉じる処理のセット、次に進むボタンと次の処理のセットを引数として行う
+
+##### showModalの引数とする次の処理
+確認されたレジ内残高の合計と、備考をint:actSum,string:noteTextとして格納<br>
+↓<br>
+DatabaseManagerのrecordShiftCheckを現在のstaffId,次のstaffId"NEXT",理論残高,actSum(実残高),備考を引数として呼び出す<br>
+↓<br>
+overlayManagerのlockForShiftHandoverを現在の担当者名、次の担当者名:"次の担当者",処理1(同PC継続),処理2(同PC処理終了)を引数として呼び出す
+
+##### lockForShiftHandoverの引数となる処理
+・同PC継続時の処理
+CompletableFutureのsupplyAsyncにGasSyncManagerのfetchAllFromGasを設定して呼び出す。
+↓上の処理が終わる<br>
+エラー値が空値じゃないまたはsyncedがtrueでない時は同期失敗の警告と、ローカルのデータのまま次の担当者に移行することを表示<br>
+↓<br>
+上のifの結果にかかわらず、refreshData(データの更新処理),overlayManager.unlock,openShiftModal(起動時画面の表示処理)を呼び出す。
+
+・別PCに移行するまたは、会計処理を終わる場合
+
+・同PC継続時の処理
+CompletableFutureのsupplyAsyncにGasSyncManagerのfetchAllFromGasを設定して呼び出す。
+↓上の処理が終わる<br>
+エラー値が空値かつはsyncedがtrueの時は送信完了の通知と、ウィンドウを閉じるためのボタンを表示<br>
+↓上の処理のifがfalseの時<br>
+失敗したことを示すalert:failに送信に失敗して、Wi-Fi接続環境のもと再試行するように促すメッセージをセットしたのち、failを表示
