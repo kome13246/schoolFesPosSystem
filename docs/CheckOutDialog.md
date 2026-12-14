@@ -2,20 +2,20 @@
 会計処理ポップアップ(受け取り金額入力画面、おつり表示画面)を表示するためのクラスです。以下はクラス、メソッドについてです。
 
 ## 変数一覧
-ALL_DENOMINATIONS・・・<br>
-ACCEPTED_DENOMINATIONS・・・<br>
-receivedCash・・・<br>
-receivedTotalLabel・・・<br>
-changeStatusLabel・・・<br>
-latestResult・・・<br>
-latestReceivedTotal・・・<br>
-canProceed・・・<br>
+ALL_DENOMINATIONS・・・全紙幣・硬貨種をいれた配列<br>
+ACCEPTED_DENOMINATIONS・・・計算対象の物のみを入れた配列<br>
+receivedCash・・・受取金額の内訳を格納<br>
+receivedTotalLabel・・・受取金額の総額<br>
+changeStatusLabel・・・おつり状態の文面<br>
+latestResult・・・おつりの可否と、返すおつりの内訳<br>
+latestReceivedTotal・・・直近の受取金額総計<br>
+canProceed・・・3枚目への進行可能フラグ<br>
 overlayManager・・・<br>
-currentCart・・・<br>
-currentMenuList・・・<br>
-currentTotalAmount・・・<br>
-currentStaffId・・・<br>
-onSaleComplete・・・<br>
+currentCart・・・選択された商品一覧<br>
+currentMenuList・・・直近のメニュー情報<br>
+currentTotalAmount・・・直近の総額<br>
+currentStaffId・・・現在の担当者id<br>
+onSaleComplete・・・会計処理完了フラグ<br>
 
 
 ## メソッド　show
