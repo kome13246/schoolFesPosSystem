@@ -106,4 +106,22 @@ latestReceivedTotalからcurrentTotalAmountを引いたおつりの総額をchan
 全体の大元となるVBox:rootとおつり合計を示すラベル:headerを作成<br>
 ↓<br>
 おつり内訳を表示するための領域VBox:listBoxと案内文label:guideを作成<br>
+↓　　　　↓おつりが０円なら<br>
+↓　　　　おつりなしという情報が書かれたnoneLabelを作成し、listBoxのchildrenに入れる<br>
+↓おつりがある<br>
+latestResultのreturnMapから返す金額を取得し、各紙幣・硬貨ごとに行labelを作りlistBoxのchildrenに入れる<br>
 ↓<br>
+rootのChildrenにheaderとlistBoxを入れる<br>
+↓<br>
+overlayManagerのshowModalをタイトル,root,戻るボタンのテキストと戻る処理,進むボタンのテキストと進む処理を引数にして呼び出す
+<br>
+・戻る処理<br>
+showPaymentStepを呼び出す<br>
+・進む処理<br>
+DatabaseManagerのcompleteSaleメソッドをカート内情報、カート内総額、受取金額合計、おつり総額、受取金額リスト、おつりリスト、担当者Idを引数として呼び出す。<br>
+↓<br>
+onSaleCompletedがnullじゃなければonSaleCompletedをrunする<br>
+↓<br>
+ポップアップを閉じる<br>
+<br>
+＊ここでエラーが出たらエラーのalertを作って表示する。
