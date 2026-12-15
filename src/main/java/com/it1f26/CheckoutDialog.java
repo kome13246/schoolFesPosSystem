@@ -7,6 +7,7 @@ import java.util.Map;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.Separator;
 import javafx.scene.layout.GridPane;
@@ -146,7 +147,16 @@ public class CheckoutDialog {
 
         updateJudgment(currentDrawer, currentTotalAmount);
 
-        root.getChildren().addAll(summaryBox, inputBox, judgeBox);
+        // --- 4. キャッシュレス決済への分岐ボタン（左下配置） ---
+        Button cashlessBtn = new Button("キャッシュレス決済へ");
+        cashlessBtn.setStyle(
+                "-fx-background-color: #374151; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 8 16; -fx-background-radius: 6; -fx-cursor: hand;");
+        cashlessBtn.setOnAction(e -> showCashlessStep());
+
+        HBox cashlessBox = new HBox(cashlessBtn);
+        cashlessBox.setAlignment(Pos.CENTER_LEFT);
+
+        root.getChildren().addAll(summaryBox, inputBox, judgeBox, cashlessBox);
 
         overlayManager.showModal(
                 "お会計・受取金額入力",
@@ -163,7 +173,7 @@ public class CheckoutDialog {
                     }
                     showReturnChangeStep();
                 },
-                900, 620);
+                900, 660);
     }
 
     private void updateJudgment(Map<Integer, Integer> currentDrawer, int totalAmount) {
@@ -248,6 +258,61 @@ public class CheckoutDialog {
                                 changeAmount,
                                 receivedCash,
                                 latestResult.returnMap,
+                                currentStaffId);
+                        if (onSaleCompleted != null) {
+                            onSaleCompleted.run();
+                        }
+                        overlayManager.closeModal();
+                    } catch (SQLException ex) {
+                        ex.printStackTrace();
+                        Alert err = new Alert(Alert.AlertType.ERROR);
+                        err.setTitle("保存エラー");
+                        err.setHeaderText("データベースの更新に失敗しました");
+                        err.setContentText(ex.getMessage());
+                        err.showAndWait();
+                    }
+                },
+                620, 480);
+    }
+
+    /**
+     * 3枚目（分岐）：キャッシュレス決済の指示と会計完了確定画面
+     */
+    private void showCashlessStep() {
+        VBox root = new VBox(18);
+        root.setPadding(new Insets(16));
+        root.setStyle("-fx-background-color: #F4F6F9;");
+
+        Label header = new Label("お支払い合計：" + currentTotalAmount + "円");
+        header.setStyle("-fx-font-size: 26px; -fx-font-weight: bold; -fx-text-fill: #1E88E5;");
+
+        VBox guideBox = new VBox(10);
+        guideBox.setPadding(new Insets(16));
+        guideBox.setStyle(
+                "-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;");
+
+        Label guide = new Label("決済端末（Square等）で上記の金額を決済してください：");
+        guide.setStyle("-fx-font-size: 15px; -fx-font-weight: bold;");
+
+        Label note1 = new Label("・端末側で決済が正常に完了したことを確認してから確定を押してください。");
+        note1.setStyle("-fx-font-size: 14px; -fx-text-fill: #374151;");
+
+        Label note2 = new Label("※キャッシュレス売上はレジ内の現金残高（お釣り用硬貨・紙幣）には加算されません。");
+        note2.setStyle("-fx-font-size: 13px; -fx-text-fill: #B45309;");
+
+        guideBox.getChildren().addAll(guide, note1, note2);
+
+        root.getChildren().addAll(header, guideBox);
+
+        overlayManager.showModal(
+                "キャッシュレス決済の指示",
+                root,
+                "受取入力へ戻る", () -> showPaymentStep(),
+                "決済完了・会計確定", () -> {
+                    try {
+                        DatabaseManager.completeCashlessSale(
+                                currentCart,
+                                currentTotalAmount,
                                 currentStaffId);
                         if (onSaleCompleted != null) {
                             onSaleCompleted.run();

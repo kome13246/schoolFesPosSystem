@@ -923,11 +923,11 @@ public class DatabaseManager {
             int changeAmount,
             Map<Integer, Integer> receivedCash,
             Map<Integer, Integer> returnMap) throws SQLException {
-        completeSale(cart, totalAmount, receivedTotal, changeAmount, receivedCash, returnMap, "S00");
+        completeSale(cart, totalAmount, receivedTotal, changeAmount, receivedCash, returnMap, "S00", false);
     }
 
     /**
-     * 受取ID・お釣りID・係IDを紐づけて売上を確定し、1リクエストにまとめてGASへ送信する
+     * 受取ID・お釣りID・係IDを紐づけて売上を確定し、1リクエストにまとめてGASへ送信する（現金用）
      */
     public static void completeSale(
             Map<Integer, Integer> cart,
@@ -937,6 +937,40 @@ public class DatabaseManager {
             Map<Integer, Integer> receivedCash,
             Map<Integer, Integer> returnMap,
             String staffId) throws SQLException {
+        completeSale(cart, totalAmount, receivedTotal, changeAmount, receivedCash, returnMap, staffId, false);
+    }
+
+    /**
+     * キャッシュレス決済用（係ID省略版）
+     */
+    public static void completeCashlessSale(
+            Map<Integer, Integer> cart,
+            int totalAmount) throws SQLException {
+        completeSale(cart, totalAmount, 0, 0, null, null, "S00", true);
+    }
+
+    /**
+     * キャッシュレス決済用（金銭受払・レジ内現金を更新せず、売上と在庫のみ確定する）
+     */
+    public static void completeCashlessSale(
+            Map<Integer, Integer> cart,
+            int totalAmount,
+            String staffId) throws SQLException {
+        completeSale(cart, totalAmount, 0, 0, null, null, staffId, true);
+    }
+
+    /**
+     * 売上確定の共通本体（isCashless=true の場合は現金関連の処理をスキップ）
+     */
+    public static void completeSale(
+            Map<Integer, Integer> cart,
+            int totalAmount,
+            int receivedTotal,
+            int changeAmount,
+            Map<Integer, Integer> receivedCash,
+            Map<Integer, Integer> returnMap,
+            String staffId,
+            boolean isCashless) throws SQLException {
 
         String now = nowString();
         String saleId = generateId("SL");
@@ -950,20 +984,25 @@ public class DatabaseManager {
         try (Connection conn = getConnection()) {
             conn.setAutoCommit(false);
             try {
-                // 1. 受取金を「金銭受払ログ」に登録（プラス値）
-                CashTxResult receivedTx = insertCashTransaction(conn, now, "売上受取", receivedCash);
-                receivedTxId = receivedTx.txId;
-                cashTxRows.add(receivedTx.gasRow);
+                if (!isCashless) {
+                    // 1. 受取金を「金銭受払ログ」に登録（プラス値）
+                    CashTxResult receivedTx = insertCashTransaction(conn, now, "売上受取", receivedCash);
+                    receivedTxId = receivedTx.txId;
+                    cashTxRows.add(receivedTx.gasRow);
 
-                // 2. お釣りがある場合はマイナス値に変換して「金銭受払ログ」に登録
-                if (changeAmount > 0 && returnMap != null) {
-                    Map<Integer, Integer> negativeReturn = new LinkedHashMap<>();
-                    for (int d : DENOMINATIONS) {
-                        negativeReturn.put(d, -Math.abs(returnMap.getOrDefault(d, 0)));
+                    // 2. お釣りがある場合はマイナス値に変換して「金銭受払ログ」に登録
+                    if (changeAmount > 0 && returnMap != null) {
+                        Map<Integer, Integer> negativeReturn = new LinkedHashMap<>();
+                        for (int d : DENOMINATIONS) {
+                            negativeReturn.put(d, -Math.abs(returnMap.getOrDefault(d, 0)));
+                        }
+                        CashTxResult changeTx = insertCashTransaction(conn, now, "お釣り", negativeReturn);
+                        changeTxId = changeTx.txId;
+                        cashTxRows.add(changeTx.gasRow);
                     }
-                    CashTxResult changeTx = insertCashTransaction(conn, now, "お釣り", negativeReturn);
-                    changeTxId = changeTx.txId;
-                    cashTxRows.add(changeTx.gasRow);
+                } else {
+                    receivedTxId = "CASHLESS";
+                    changeTxId = "CASHLESS";
                 }
 
                 // 3. 売上ログ（sales）に登録
@@ -1020,17 +1059,19 @@ public class DatabaseManager {
                     }
                 }
 
-                // 5. cash_drawer の更新
-                for (int d : DENOMINATIONS) {
-                    int inCount = receivedCash.getOrDefault(d, 0);
-                    int outCount = (returnMap != null) ? returnMap.getOrDefault(d, 0) : 0;
-                    int delta = inCount - outCount;
-                    if (delta != 0) {
-                        try (PreparedStatement ps = conn.prepareStatement(
-                                "UPDATE cash_drawer SET count = count + ? WHERE denomination = ?")) {
-                            ps.setInt(1, delta);
-                            ps.setInt(2, d);
-                            ps.executeUpdate();
+                // 5. cash_drawer の更新（現金会計時のみ）
+                if (!isCashless && receivedCash != null) {
+                    for (int d : DENOMINATIONS) {
+                        int inCount = receivedCash.getOrDefault(d, 0);
+                        int outCount = (returnMap != null) ? returnMap.getOrDefault(d, 0) : 0;
+                        int delta = inCount - outCount;
+                        if (delta != 0) {
+                            try (PreparedStatement ps = conn.prepareStatement(
+                                    "UPDATE cash_drawer SET count = count + ? WHERE denomination = ?")) {
+                                ps.setInt(1, delta);
+                                ps.setInt(2, d);
+                                ps.executeUpdate();
+                            }
                         }
                     }
                 }
