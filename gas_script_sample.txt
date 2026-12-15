@@ -1,0 +1,356 @@
+const SHEET_HEADERS = {
+  config: ["key", "value"],
+  staff: ["staff_id", "name"],
+  menu: ["item_id", "name", "price", "is_sold_out"],
+  ingredients: ["ing_id", "name", "stock", "low_stock_threshold"],
+  menu_ingredients: ["item_id", "ing_id", "required_qty"],
+  initial_cash_drawer: ["denomination", "count"],
+  cash_transactions: ["tx_id", "created_at", "tx_type", "c10000", "c5000", "c1000", "c500", "c100", "c50", "c10", "total_amount"],
+  sales: ["sale_id", "created_at", "total_amount", "received_tx_id", "change_tx_id", "staff_id"],
+  sale_items: ["sale_id", "item_id", "quantity", "subtotal"],
+  exchange_log: ["exchange_id", "created_at", "in_tx_id", "out_tx_id", "diff_amount", "staff_id"],
+  expense_log: ["expense_id", "created_at", "ing_id", "ing_name", "added_qty", "cost_amount", "staff_id"],
+  shift_check_log: ["check_id", "created_at", "old_staff_id", "new_staff_id", "expected_total", "actual_total", "diff_amount", "note"],
+  init_log: ["init_id", "created_at", "staff_name"]
+};
+
+const DENOM_LABELS = [
+  { idx: 3, label: "10000円" },
+  { idx: 4, label: "5000円" },
+  { idx: 5, label: "1000円" },
+  { idx: 6, label: "500円" },
+  { idx: 7, label: "100円" },
+  { idx: 8, label: "50円" },
+  { idx: 9, label: "10円" }
+];
+
+function setupSheets() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  for (const [sheetName, headers] of Object.entries(SHEET_HEADERS)) {
+    let sheet = ss.getSheetByName(sheetName);
+    if (!sheet) {
+      sheet = ss.insertSheet(sheetName);
+      sheet.appendRow(headers);
+    } else if (sheet.getLastRow() === 0) {
+      sheet.appendRow(headers);
+    }
+  }
+}
+
+/**
+ * 1列目（ID）の重複を防いで行を追記する（再送時の二重登録防止）
+ */
+function appendUniqueRows(sheet, rows) {
+  if (!sheet || !rows || rows.length === 0) return false;
+  const existingIds = new Set();
+  if (sheet.getLastRow() > 1) {
+    sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getDisplayValues().forEach(r => {
+      if (r[0]) existingIds.add(String(r[0]));
+    });
+  }
+  let added = false;
+  for (const row of rows) {
+    const id = String(row[0] || "");
+    if (id && existingIds.has(id)) continue;
+    sheet.appendRow(row);
+    if (id) existingIds.add(id);
+    added = true;
+  }
+  return added;
+}
+
+/**
+ * 生データから「売上ログ」「両替履歴」「在庫・販売状況」「ダッシュボード」を再構築する
+ */
+function rebuildDisplaySheets(targetSs) {
+  const ss = targetSs || SpreadsheetApp.getActiveSpreadsheet();
+
+  const staffMap = {};
+  const staffSheet = ss.getSheetByName("staff");
+  if (staffSheet && staffSheet.getLastRow() > 1) {
+    staffSheet.getRange(2, 1, staffSheet.getLastRow() - 1, 2).getDisplayValues().forEach(r => {
+      if (r[0]) staffMap[String(r[0])] = r[1] || String(r[0]);
+    });
+  }
+
+  const soldOutMap = {};
+  const menuSheet = ss.getSheetByName("menu");
+  if (menuSheet && menuSheet.getLastRow() > 1) {
+    menuSheet.getRange(2, 1, menuSheet.getLastRow() - 1, 4).getValues().forEach(r => {
+      soldOutMap[Number(r[0])] = Number(r[3]) === 1;
+    });
+  }
+
+  const saleItemsBySaleId = {};
+  const itemTotalQty = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const saleItemsSheet = ss.getSheetByName("sale_items");
+  if (saleItemsSheet && saleItemsSheet.getLastRow() > 1) {
+    saleItemsSheet.getRange(2, 1, saleItemsSheet.getLastRow() - 1, 4).getValues().forEach(r => {
+      const saleId = String(r[0]);
+      const itemId = Number(r[1]);
+      const qty = Number(r[2]) || 0;
+      const subtotal = Number(r[3]) || 0;
+      if (!saleId) return;
+
+      if (!saleItemsBySaleId[saleId]) {
+        saleItemsBySaleId[saleId] = { items: {}, total: 0 };
+      }
+      saleItemsBySaleId[saleId].items[itemId] = (saleItemsBySaleId[saleId].items[itemId] || 0) + qty;
+      saleItemsBySaleId[saleId].total += subtotal;
+
+      if (itemTotalQty.hasOwnProperty(itemId)) {
+        itemTotalQty[itemId] += qty;
+      }
+    });
+  }
+
+  // 1. 「売上ログ」の再構築
+  const salesSheet = ss.getSheetByName("sales");
+  const salesViewSheet = ss.getSheetByName("売上ログ");
+  let grandTotalSales = 0;
+  if (salesViewSheet) {
+    if (salesViewSheet.getLastRow() > 1) {
+      salesViewSheet.getRange(2, 1, salesViewSheet.getLastRow() - 1, 6).clearContent();
+    }
+    const viewRows = [];
+    if (salesSheet && salesSheet.getLastRow() > 1) {
+      salesSheet.getRange(2, 1, salesSheet.getLastRow() - 1, 6).getDisplayValues().forEach(r => {
+        const saleId = String(r[0]);
+        const createdAt = String(r[1]).replace(/-/g, "/");
+        const amount = Number(r[2]) || 0;
+        grandTotalSales += amount;
+
+        const detail = saleItemsBySaleId[saleId];
+        if (!detail) return;
+
+        viewRows.push([
+          createdAt,
+          detail.items[1] || "",
+          detail.items[2] || "",
+          detail.items[3] || "",
+          detail.items[4] || "",
+          amount
+        ]);
+      });
+    }
+    if (viewRows.length > 0) {
+      salesViewSheet.getRange(2, 1, viewRows.length, 6).setValues(viewRows);
+    }
+  }
+
+  // 2. 「両替履歴」の再構築
+  const txMap = {};
+  const txSheet = ss.getSheetByName("cash_transactions");
+  if (txSheet && txSheet.getLastRow() > 1) {
+    txSheet.getRange(2, 1, txSheet.getLastRow() - 1, 11).getValues().forEach(r => {
+      if (r[0]) txMap[String(r[0])] = r;
+    });
+  }
+
+  const exSheet = ss.getSheetByName("exchange_log");
+  const exViewSheet = ss.getSheetByName("両替履歴");
+  if (exViewSheet) {
+    if (exViewSheet.getLastRow() > 1) {
+      exViewSheet.getRange(2, 1, exViewSheet.getLastRow() - 1, 4).clearContent();
+    }
+    const exViewRows = [];
+    if (exSheet && exSheet.getLastRow() > 1) {
+      exSheet.getRange(2, 1, exSheet.getLastRow() - 1, 6).getDisplayValues().forEach(r => {
+        const createdAt = String(r[1]).replace(/-/g, "/");
+        const inTxId = String(r[2]);
+        const outTxId = String(r[3]);
+        const diffAmount = Number(r[4]) || 0;
+        const staffName = staffMap[String(r[5])] || String(r[5]);
+
+        const inDesc = formatDenomTx(txMap[inTxId]);
+        const outDesc = formatDenomTx(txMap[outTxId]);
+        const parts = [];
+        if (inDesc) parts.push("入: " + inDesc);
+        if (outDesc) parts.push("出: " + outDesc);
+
+        exViewRows.push([createdAt, staffName, parts.join(" / "), diffAmount]);
+      });
+    }
+    if (exViewRows.length > 0) {
+      exViewSheet.getRange(2, 1, exViewRows.length, 4).setValues(exViewRows);
+    }
+  }
+
+  // 3. 「在庫・販売状況」の販売数・販売ステータスの更新
+  const statusSheet = ss.getSheetByName("在庫・販売状況");
+  const totalSoldCount = itemTotalQty[1] + itemTotalQty[2] + itemTotalQty[3] + itemTotalQty[4];
+  if (statusSheet) {
+    const statusRows = [
+      [itemTotalQty[1], soldOutMap[1] ? "売切" : "販売中"],
+      [itemTotalQty[2], soldOutMap[2] ? "売切" : "販売中"],
+      [itemTotalQty[3], soldOutMap[3] ? "売切" : "販売中"],
+      [itemTotalQty[4], soldOutMap[4] ? "売切" : "販売中"]
+    ];
+    statusSheet.getRange(3, 3, 4, 2).setValues(statusRows);
+
+    const totalCell = statusSheet.getRange("C7");
+    if (!totalCell.getFormula()) {
+      totalCell.setValue(totalSoldCount);
+    }
+  }
+
+  // 4. 「ダッシュボード」の数式が入っていないセルの更新
+  const dashSheet = ss.getSheetByName("ダッシュボード");
+  if (dashSheet) {
+    if (!dashSheet.getRange("B1").getFormula()) {
+      dashSheet.getRange("B1").setValue(totalSoldCount);
+    }
+    if (!dashSheet.getRange("B2").getFormula()) {
+      dashSheet.getRange("B2").setValue(grandTotalSales);
+    }
+    if (!dashSheet.getRange("B3").getFormula()) {
+      let initialCost = 20000;
+      const cfgSheet = ss.getSheetByName("config");
+      if (cfgSheet && cfgSheet.getLastRow() > 1) {
+        cfgSheet.getRange(2, 1, cfgSheet.getLastRow() - 1, 2).getDisplayValues().forEach(r => {
+          if (r[0] === "initial_cost") initialCost = Number(r[1]) || 20000;
+        });
+      }
+      let addCost = 0;
+      const expSheet = ss.getSheetByName("expense_log");
+      if (expSheet && expSheet.getLastRow() > 1) {
+        expSheet.getRange(2, 6, expSheet.getLastRow() - 1, 1).getValues().forEach(r => {
+          addCost += Number(r[0]) || 0;
+        });
+      }
+      dashSheet.getRange("B3").setValue(grandTotalSales - initialCost - addCost);
+    }
+  }
+}
+
+function formatDenomTx(txRow) {
+  if (!txRow) return "";
+  const list = [];
+  DENOM_LABELS.forEach(d => {
+    const cnt = Math.abs(Number(txRow[d.idx]) || 0);
+    if (cnt > 0) list.push(d.label + "×" + cnt + "枚");
+  });
+  return list.join(", ");
+}
+
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const payload = JSON.parse(e.postData.contents);
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+    // 1. 全シートのデータをJava側へ返す（同期取得）
+    if (payload.action === "fetch_all") {
+      const result = {};
+      for (const sheetName of Object.keys(SHEET_HEADERS)) {
+        const sheet = ss.getSheetByName(sheetName);
+        if (!sheet || sheet.getLastRow() <= 1) {
+          result[sheetName] = [];
+        } else {
+          const values = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getDisplayValues();
+          result[sheetName] = values;
+        }
+      }
+      return jsonResponse({ status: "ok", sheets: result });
+    }
+
+    // 2. 会計データの一括登録（cash_transactions + sales + sale_items）
+    if (payload.action === "complete_sale") {
+      appendUniqueRows(ss.getSheetByName("cash_transactions"), payload.cash_transactions || []);
+      const saleAdded = payload.sale ? appendUniqueRows(ss.getSheetByName("sales"), [payload.sale]) : false;
+      if (saleAdded && Array.isArray(payload.sale_items)) {
+        const itemsSheet = ss.getSheetByName("sale_items");
+        payload.sale_items.forEach(row => itemsSheet.appendRow(row));
+      }
+      rebuildDisplaySheets(ss);
+      return jsonResponse({ status: "ok" });
+    }
+
+    // 3. 両替データの一括登録（cash_transactions + exchange_log）
+    if (payload.action === "record_exchange") {
+      appendUniqueRows(ss.getSheetByName("cash_transactions"), payload.cash_transactions || []);
+      if (payload.exchange) {
+        appendUniqueRows(ss.getSheetByName("exchange_log"), [payload.exchange]);
+      }
+      rebuildDisplaySheets(ss);
+      return jsonResponse({ status: "ok" });
+    }
+
+    // 4. ログ・マスタ行の追記
+    if (payload.action === "append") {
+      const sheet = ss.getSheetByName(payload.sheet);
+      if (!sheet) return jsonResponse({ status: "error", message: "Sheet not found: " + payload.sheet });
+
+      appendUniqueRows(sheet, payload.rows || []);
+
+      if (["sales", "sale_items", "exchange_log", "expense_log"].includes(payload.sheet)) {
+        rebuildDisplaySheets(ss);
+      }
+      return jsonResponse({ status: "ok" });
+    }
+
+    // 5. 売り切れ状態の更新
+    if (payload.action === "update_sold_out") {
+      const sheet = ss.getSheetByName("menu");
+      if (sheet && sheet.getLastRow() > 1) {
+        const data = sheet.getRange(2, 1, sheet.getLastRow() - 1, 4).getValues();
+        for (let i = 0; i < data.length; i++) {
+          if (String(data[i][0]) === String(payload.item_id)) {
+            sheet.getRange(i + 2, 4).setValue(payload.is_sold_out);
+            break;
+          }
+        }
+      }
+      rebuildDisplaySheets(ss);
+      return jsonResponse({ status: "ok" });
+    }
+
+    // 6. ログ初期化
+    if (payload.action === "resetLogs") {
+      const targetSheets = [
+        "cash_transactions",
+        "sales",
+        "sale_items",
+        "exchange_log",
+        "expense_log",
+        "shift_check_log",
+        "売上ログ",
+        "両替履歴"
+      ];
+
+      targetSheets.forEach(name => {
+        const sheet = ss.getSheetByName(name);
+        if (sheet && sheet.getLastRow() > 1) {
+          sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).clearContent();
+        }
+      });
+
+      const menuSheet = ss.getSheetByName("menu");
+      if (menuSheet && menuSheet.getLastRow() > 1) {
+        const rowCount = menuSheet.getLastRow() - 1;
+        const zeros = Array.from({ length: rowCount }, () => [0]);
+        menuSheet.getRange(2, 4, rowCount, 1).setValues(zeros);
+      }
+
+      const initSheet = ss.getSheetByName("init_log");
+      if (initSheet && Array.isArray(payload.initRow)) {
+        initSheet.appendRow(payload.initRow);
+      }
+
+      rebuildDisplaySheets(ss);
+      return jsonResponse({ status: "ok" });
+    }
+
+    return jsonResponse({ status: "error", message: "Unknown action" });
+  } catch (err) {
+    return jsonResponse({ status: "error", message: err.toString() });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function jsonResponse(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
