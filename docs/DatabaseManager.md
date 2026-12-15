@@ -51,9 +51,11 @@ txId,gasRowを引数として受け取り、対応するインスタンスの変
 
 
 ## メソッド　getConnection
-
+DB_URLの先のdbへ接続を試みるメソッド<br>
+5秒以上処理に時間がかかるとタイムアウトする設定を課してconnectionを返す
 
 ## メソッド　generateId
+一意のIDを生成する<br>
 
 
 ## メソッド　nowString
