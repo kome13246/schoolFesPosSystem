@@ -66,7 +66,11 @@ inputBoxのChildrenにタイトルとcellのまとまり:gridを入れる<br>
 ↓<br>
 updateJudgementをcurrentDrawerとcurrentTotalAmountを引数に呼び出す。<br>
 ↓<br>
-最初に作成した全体の大元:rootのChildrenにsummaryBoxとinputBoxとjudgeBoxを入れる<br>
+キャッシュレス決済時用のボタン:cashlessBtnを作成し、デザイン等を整え、押下時にshowCashlessStepを呼び出すよう設定する<br>
+↓<br>
+キャッシュレス決済時用HBox:cashlessBoxにcashlessBtnを入れる
+↓<br>
+最初に作成した全体の大元:rootのChildrenにsummaryBoxとinputBoxとjudgeBox,cashlessBoxを入れる<br>
 ↓<br>
 overlayManagerのshowModalをタイトル、root、戻るボタンのテキストと戻る処理、進むボタンのテキストと進む処理を引数として与えて呼び出す。<br>
 
@@ -119,6 +123,34 @@ overlayManagerのshowModalをタイトル,root,戻るボタンのテキストと
 showPaymentStepを呼び出す<br>
 ・進む処理<br>
 DatabaseManagerのcompleteSaleメソッドをカート内情報、カート内総額、受取金額合計、おつり総額、受取金額リスト、おつりリスト、担当者Idを引数として呼び出す。<br>
+↓<br>
+onSaleCompletedがnullじゃなければonSaleCompletedをrunする<br>
+↓<br>
+ポップアップを閉じる<br>
+<br>
+＊ここでエラーが出たらエラーのalertを作って表示する。
+
+
+## メソッド　showCashlessStep
+キャッシュレス時処理用のポップアップを構成するメソッド
+
+### 処理の流れ
+全体の大元となるVBox:rootと支払合計額を表示するlabel:headerを作成し、デザインを適用する<br>
+↓<br>
+案内部を構成するVBox:guideBoxを作成し、デザインを適用する<br>
+↓<br>
+各種案内label:guide,note1,note2を作成しデザインを適用する<br>
+↓<br>
+guideBoxのChildrenにguide,note1,note2を入れる<br>
+↓<br>
+rootのChildrenにheader,guideBoxを入れる<br>
+↓<br>
+overlayManagerのshowModalをタイトル,root,戻るボタンのテキストと戻る処理,進むボタンのテキストと進む処理を引数にして呼び出す
+<br>
+・戻る処理<br>
+showPaymentStepを呼び出す<br>
+・進む処理<br>
+DatabaseManagerのcompleteCashlessSaleメソッドをカート内情報、カート内総額、受取金額合計、担当者Idを引数として呼び出す。<br>
 ↓<br>
 onSaleCompletedがnullじゃなければonSaleCompletedをrunする<br>
 ↓<br>
