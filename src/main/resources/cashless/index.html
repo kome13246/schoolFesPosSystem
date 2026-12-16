@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>学園祭POS キャッシュレス連携</title>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif;
+      background: #0F172A;
+      color: #F8FAFC;
+      padding: calc(16px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .wrap {
+      width: 100%;
+      max-width: 460px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      background: rgba(30, 41, 59, 0.9);
+      border: 1px solid #334155;
+      border-radius: 14px;
+    }
+    .title {
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .pill.ok { background: rgba(22, 163, 74, 0.2); color: #86EFAC; border: 1px solid rgba(34, 197, 94, 0.4); }
+    .pill.warn { background: rgba(245, 158, 11, 0.2); color: #FDE68A; border: 1px solid rgba(245, 158, 11, 0.4); }
+    .pill.err { background: rgba(220, 38, 38, 0.2); color: #FCA5A5; border: 1px solid rgba(239, 68, 68, 0.4); }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+    .card {
+      background: #FFFFFF;
+      color: #0F172A;
+      border-radius: 20px;
+      padding: 24px 20px;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.35);
+    }
+    .idle-box {
+      text-align: center;
+      padding: 28px 12px;
+    }
+    .pulse {
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 18px;
+      border-radius: 50%;
+      background: #DBEAFE;
+      color: #2563EB;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 26px;
+      font-weight: 800;
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.45); }
+      70% { box-shadow: 0 0 0 18px rgba(37, 99, 235, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
+    }
+    .idle-title {
+      font-size: 20px;
+      font-weight: 800;
+      margin: 0 0 8px;
+    }
+    .idle-desc {
+      font-size: 14px;
+      color: #475569;
+      line-height: 1.6;
+      margin: 0;
+    }
+    .pay-badge {
+      display: inline-block;
+      background: #EFF6FF;
+      color: #1D4ED8;
+      font-size: 13px;
+      font-weight: 800;
+      padding: 5px 12px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    .amount {
+      font-size: 48px;
+      font-weight: 900;
+      color: #0F172A;
+      letter-spacing: -0.02em;
+      margin: 4px 0 16px;
+      text-align: center;
+    }
+    .items {
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 20px;
+    }
+    .item-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 15px;
+      padding: 5px 0;
+      border-bottom: 1px dashed #E2E8F0;
+    }
+    .item-row:last-child { border-bottom: none; }
+    .btn-primary {
+      display: block;
+      width: 100%;
+      padding: 18px 16px;
+      border: none;
+      border-radius: 16px;
+      background: linear-gradient(135deg, #2563EB, #1D4ED8);
+      color: #FFFFFF;
+      font-size: 19px;
+      font-weight: 800;
+      text-align: center;
+      text-decoration: none;
+      box-shadow: 0 10px 24px rgba(37, 99, 235, 0.35);
+      cursor: pointer;
+    }
+    .btn-primary:active { transform: scale(0.98); }
+    .btn-primary.disabled {
+      background: #94A3B8;
+      box-shadow: none;
+      pointer-events: none;
+    }
+    .btn-secondary {
+      display: block;
+      width: 100%;
+      margin-top: 12px;
+      padding: 14px 16px;
+      border: 1px solid #CBD5E1;
+      border-radius: 14px;
+      background: #F8FAFC;
+      color: #475569;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .warn-box {
+      background: #FFFBEB;
+      border: 1px solid #FCD34D;
+      color: #92400E;
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 13px;
+      line-height: 1.5;
+      margin-bottom: 14px;
+    }
+    .footer-note {
+      font-size: 12px;
+      color: #94A3B8;
+      text-align: center;
+      line-height: 1.6;
+    }
+    #deviceName {
+      width: 100%; padding: 12px; margin-bottom: 14px;
+      border: 1px solid #BFDBFE; border-radius: 12px;
+      background: #EFF6FF; color: #1D4ED8; font: inherit; font-weight: bold;
+      overflow-wrap: anywhere;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="title">たこ焼きPOS タッチ決済</div>
+      <div id="connPill" class="pill warn"><span class="dot"></span><span id="connText">接続中…</span></div>
+    </div>
+
+    <button id="deviceName" type="button"></button>
+    <div id="authCard" class="card hidden">
+      <div class="warn-box" style="margin-bottom:0;">
+        <strong>認証トークンが必要です</strong><br>
+        レジPCの「管理 → 5. キャッシュレス連携」に表示されている iPhone用URL（<code>?token=...</code> 付き）を開き直してください。
+      </div>
+    </div>
+
+    <div id="configWarnCard" class="card hidden">
+      <div class="warn-box" style="margin-bottom:0;">
+        <strong>PC側の Square / Tailscale 設定が未完了です</strong><br>
+        レジPCの「管理 → 5. キャッシュレス連携」で Square Application ID と Tailscale HTTPS URL を保存してください。
+      </div>
+    </div>
+
+    <div id="idleCard" class="card">
+      <div class="idle-box">
+        <div class="pulse">¥</div>
+        <h2 class="idle-title">レジPCからの送信を待機中</h2>
+        <p class="idle-desc">
+          レジPCで商品の個数を入力し、<br>
+          <strong>「キャッシュレス決済へ」</strong>を押すと<br>
+          自動で Square（Tap to Pay）が起動します。
+        </p>
+      </div>
+    </div>
+
+    <div id="paymentCard" class="card hidden">
+      <div style="text-align:center;">
+        <span id="payStatusBadge" class="pay-badge">決済リクエスト受信</span>
+      </div>
+      <div id="payAmount" class="amount">¥0</div>
+      <div id="payItems" class="items"></div>
+
+      <a id="squareLaunchBtn" class="btn-primary" href="#">Square で Tap to Pay を開始</a>
+      <button id="cancelBtn" class="btn-secondary" type="button">この決済をキャンセル</button>
+    </div>
+
+    <div class="footer-note">
+      Square POSアプリで「スマホでタッチ決済（Tap to Pay）」を有効にしておいてください。<br>
+      決済完了後は自動でこの画面に戻り、レジPCの売上が確定します。
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const TOKEN_KEY = "school_fes_pos_bridge_token";
+      const params = new URLSearchParams(window.location.search);
+      const urlToken = params.get("token");
+      if (urlToken) {
+        try { localStorage.setItem(TOKEN_KEY, urlToken); } catch (e) {}
+        // 決済後のコールバック画面から "/" に戻った際にも使えるよう localStorage に保存する
+      }
+      const token = urlToken || (function () {
+        try { return localStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; }
+      })();
+
+      const connPill = document.getElementById("connPill");
+      const connText = document.getElementById("connText");
+      const authCard = document.getElementById("authCard");
+      const configWarnCard = document.getElementById("configWarnCard");
+      const idleCard = document.getElementById("idleCard");
+      const paymentCard = document.getElementById("paymentCard");
+      const payStatusBadge = document.getElementById("payStatusBadge");
+      const payAmount = document.getElementById("payAmount");
+      const payItems = document.getElementById("payItems");
+      const squareLaunchBtn = document.getElementById("squareLaunchBtn");
+      const cancelBtn = document.getElementById("cancelBtn");
+
+      let currentVersion = 0;
+      let currentRequestId = null;
+      let pollController = null;
+      const DEVICE_KEY = "school_fes_pos_device_id";
+      const NAME_KEY = "school_fes_pos_device_name";
+      let deviceId = "";
+      let deviceName = "";
+      try {
+        deviceId = localStorage.getItem(DEVICE_KEY);
+        deviceName = localStorage.getItem(NAME_KEY);
+      } catch (e) {}
+      if (!deviceId) {
+        deviceId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+          b => b.toString(16).padStart(2, "0")).join("");
+      }
+      const defaultName = "iPhone-" + deviceId.slice(0, 4);
+      const nameButton = document.getElementById("deviceName");
+      function saveName(name) {
+        deviceName = (name || "").trim() || defaultName;
+        nameButton.textContent = deviceName + "　（端末名変更）";
+        try {
+          localStorage.setItem(DEVICE_KEY, deviceId);
+          localStorage.setItem(NAME_KEY, deviceName);
+        } catch (e) {}
+      }
+      saveName(deviceName);
+      nameButton.addEventListener("click", function () {
+        const name = window.prompt("端末名を入力してください", deviceName);
+        if (name === null) return;
+        saveName(name);
+        // 進行中のポーリングを終了し、同じループから直ちに status を送る。
+        currentVersion = 0;
+        if (pollController) pollController.abort();
+      });
+
+      let wakeLock = null;
+      const AUTO_LAUNCHED_KEY = "school_fes_pos_last_auto_launched_id";
+      let lastAutoLaunchedId = (function () {
+        try { return sessionStorage.getItem(AUTO_LAUNCHED_KEY) || ""; } catch (e) { return ""; }
+      })();
+
+      function notifyLaunched(requestId) {
+        if (!requestId) return;
+        const payload = JSON.stringify({ requestId: requestId });
+        const url = "/api/payments/launched?token=" + encodeURIComponent(token);
+        try {
+          if (navigator.sendBeacon) {
+            navigator.sendBeacon(url, new Blob([payload], { type: "text/plain;charset=UTF-8" }));
+          } else {
+            fetch(url, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "X-Bridge-Token": token },
+              body: payload,
+              keepalive: true
+            }).catch(() => {});
+          }
+        } catch (e) {}
+      }
+
+      function markAutoLaunched(requestId) {
+        lastAutoLaunchedId = requestId;
+        try { sessionStorage.setItem(AUTO_LAUNCHED_KEY, requestId); } catch (e) {}
+      }
+
+      function triggerSquareLaunch(requestId, squareIosUrl, isAuto) {
+        if (!requestId || !squareIosUrl) return;
+        if (isAuto) {
+          markAutoLaunched(requestId);
+        }
+        notifyLaunched(requestId);
+        payStatusBadge.textContent = "Squareアプリを自動起動しています…";
+        window.location.href = squareIosUrl;
+      }
+
+      async function requestWakeLock() {
+        try {
+          if ("wakeLock" in navigator && document.visibilityState === "visible") {
+            wakeLock = await navigator.wakeLock.request("screen");
+          }
+        } catch (e) {}
+      }
+
+      function setConnState(type, text) {
+        connPill.className = "pill " + type;
+        connText.textContent = text;
+      }
+
+      function formatYen(n) {
+        return "¥" + Number(n || 0).toLocaleString("ja-JP");
+      }
+
+      function renderState(data) {
+        authCard.classList.add("hidden");
+        setConnState("ok", "PC接続中");
+
+        if (!data.configReady) {
+          configWarnCard.classList.remove("hidden");
+        } else {
+          configWarnCard.classList.add("hidden");
+        }
+
+        const p = data.activePayment;
+        if (!p) {
+          currentRequestId = null;
+          paymentCard.classList.add("hidden");
+          idleCard.classList.remove("hidden");
+          return;
+        }
+
+        const isNewRequest = currentRequestId !== p.requestId;
+        currentRequestId = p.requestId;
+
+        idleCard.classList.add("hidden");
+        paymentCard.classList.remove("hidden");
+
+        payStatusBadge.textContent = p.status === "LAUNCHED"
+          ? "Squareアプリで決済中（再起動可）"
+          : "レジPCから決済リクエスト到着";
+        payAmount.textContent = formatYen(p.amountYen);
+
+        payItems.innerHTML = "";
+        if (Array.isArray(p.items) && p.items.length > 0) {
+          p.items.forEach(item => {
+            const row = document.createElement("div");
+            row.className = "item-row";
+            const left = document.createElement("span");
+            left.textContent = item.name + " × " + item.quantity;
+            const right = document.createElement("strong");
+            right.textContent = formatYen(item.subtotal);
+            row.appendChild(left);
+            row.appendChild(right);
+            payItems.appendChild(row);
+          });
+        } else {
+          const row = document.createElement("div");
+          row.className = "item-row";
+          row.textContent = p.notes || "お会計";
+          payItems.appendChild(row);
+        }
+
+        if (data.configReady && p.squareIosUrl) {
+          squareLaunchBtn.href = p.squareIosUrl;
+          squareLaunchBtn.classList.remove("disabled");
+          squareLaunchBtn.textContent = "Square を開く（自動で開かない場合）";
+        } else {
+          squareLaunchBtn.href = "#";
+          squareLaunchBtn.classList.add("disabled");
+          squareLaunchBtn.textContent = "PC側のSquare設定が未完了です";
+        }
+
+        if (isNewRequest) {
+          try { if (navigator.vibrate) navigator.vibrate([80, 40, 80]); } catch (e) {}
+        }
+
+        // 新規 PENDING リクエスト受信時に自動で Square POS（Tap to Pay）へ遷移する（同一IDでの無限再起動を防止）
+        if (
+          data.configReady &&
+          p.squareIosUrl &&
+          p.status === "PENDING" &&
+          lastAutoLaunchedId !== p.requestId &&
+          document.visibilityState === "visible"
+        ) {
+          triggerSquareLaunch(p.requestId, p.squareIosUrl, true);
+        }
+      }
+
+      squareLaunchBtn.addEventListener("click", function (ev) {
+        if (squareLaunchBtn.classList.contains("disabled") || !currentRequestId) {
+          ev.preventDefault();
+          return;
+        }
+        markAutoLaunched(currentRequestId);
+        notifyLaunched(currentRequestId);
+        payStatusBadge.textContent = "Squareアプリを起動しています…";
+      });
+
+      cancelBtn.addEventListener("click", async function () {
+        if (!currentRequestId) return;
+        cancelBtn.disabled = true;
+        try {
+          const res = await fetch("/api/payments/cancel?token=" + encodeURIComponent(token), {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Bridge-Token": token },
+            body: JSON.stringify({ requestId: currentRequestId, reason: "iPhone側でキャンセルされました" })
+          });
+          if (!res.ok) throw new Error("HTTP " + res.status);
+        } catch (e) {
+          alert("PCへのキャンセル送信に失敗しました。PC側で戻るボタンを押してください。");
+        } finally {
+          cancelBtn.disabled = false;
+        }
+      });
+
+      async function pollLoop() {
+        if (!token) {
+          setConnState("err", "トークン未設定");
+          authCard.classList.remove("hidden");
+          idleCard.classList.add("hidden");
+          paymentCard.classList.add("hidden");
+          return;
+        }
+
+        while (true) {
+          let timeoutId = null;
+          try {
+            pollController = new AbortController();
+            const controller = pollController;
+            // サーバー側ロングポーリング(15秒)より長いクライアント側タイムアウト（通信が固まった場合の保険）
+            timeoutId = setTimeout(function () { try { controller.abort(); } catch (e) {} }, 25000);
+            const endpoint = currentVersion === 0
+              ? "/api/status?token=" + encodeURIComponent(token)
+              : "/api/poll?since=" + currentVersion + "&token=" + encodeURIComponent(token);
+
+            const identity = new URLSearchParams({ deviceId, deviceName });
+            const res = await fetch(endpoint + "&" + identity, {
+              headers: { "X-Bridge-Token": token },
+              cache: "no-store",
+              signal: controller.signal
+            });
+
+            if (res.status === 401) {
+              setConnState("err", "認証エラー");
+              authCard.classList.remove("hidden");
+              idleCard.classList.add("hidden");
+              paymentCard.classList.add("hidden");
+              await new Promise(r => setTimeout(r, 4000));
+              continue;
+            }
+            if (!res.ok) {
+              throw new Error("HTTP " + res.status);
+            }
+
+            const data = await res.json();
+            currentVersion = data.version || 1;
+            renderState(data);
+          } catch (e) {
+            if (e && e.name === "AbortError") {
+              continue;
+            }
+            setConnState("err", "再接続中…");
+            currentVersion = 0;
+            await new Promise(r => setTimeout(r, 1500));
+          } finally {
+            if (timeoutId) clearTimeout(timeoutId);
+          }
+        }
+      }
+
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible") {
+          requestWakeLock();
+          currentVersion = 0;
+          if (pollController) {
+            try { pollController.abort(); } catch (e) {}
+          }
+        }
+      });
+
+      requestWakeLock();
+      pollLoop();
+    })();
+  </script>
+</body>
+</html>

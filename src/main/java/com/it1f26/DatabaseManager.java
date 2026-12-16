@@ -1,10 +1,11 @@
 package com.it1f26;
 
 import java.io.BufferedReader;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.InputStreamReader;
+import java.io.IOException;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -21,8 +22,11 @@ import java.util.UUID;
 
 public class DatabaseManager {
 
-    private static final String DB_URL = "jdbc:sqlite:pos.db";
-    private static final String INIT_DIR = "init_data";
+    private static final String DB_FILENAME = "pos.db";
+    private static final Path APP_DIR = findApplicationDirectory();
+    private static final Path PROJECT_DIR = findMavenProjectDirectory();
+    private static final Path DB_PATH = findDatabasePath();
+    private static final Path INIT_DIR = findInitDirectory();
     private static final int[] DENOMINATIONS = { 10000, 5000, 1000, 500, 100, 50, 10 };
     private static final DateTimeFormatter DT_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final DateTimeFormatter ID_DT_FMT = DateTimeFormatter.ofPattern("MMdd-HHmmss");
@@ -112,8 +116,72 @@ public class DatabaseManager {
     // 接続・ID生成・テーブル初期化
     // =========================================================================
 
+    private static Path findApplicationDirectory() {
+        try {
+            Path location = Path.of(DatabaseManager.class.getProtectionDomain()
+                    .getCodeSource().getLocation().toURI());
+            return Files.isDirectory(location) ? location : location.getParent();
+        } catch (URISyntaxException e) {
+            return Path.of("").toAbsolutePath();
+        }
+    }
+
+    private static Path findMavenProjectDirectory() {
+        Path buildDirectory = APP_DIR;
+        if (buildDirectory.endsWith("target/classes")) {
+            buildDirectory = buildDirectory.getParent();
+        }
+        if (buildDirectory.endsWith("target")) {
+            Path parent = buildDirectory.getParent();
+            if (Files.isRegularFile(parent.resolve("pom.xml"))) {
+                return parent;
+            }
+        }
+        return APP_DIR;
+    }
+
+    private static Path findInitDirectory() {
+        Path workingDirectory = Path.of("init_data").toAbsolutePath();
+        if (Files.isDirectory(workingDirectory)) {
+            return workingDirectory;
+        }
+        Path applicationDirectory = APP_DIR.resolve("init_data");
+        return Files.isDirectory(applicationDirectory) ? applicationDirectory : PROJECT_DIR.resolve("init_data");
+    }
+
+    private static Path findDatabasePath() {
+        Path workingDatabase = Path.of(DB_FILENAME).toAbsolutePath();
+        if (Files.isRegularFile(workingDatabase)) {
+            return workingDatabase;
+        }
+        Path applicationDatabase = APP_DIR.resolve(DB_FILENAME);
+        if (Files.isRegularFile(applicationDatabase)) {
+            return applicationDatabase;
+        }
+        Path projectDatabase = PROJECT_DIR.resolve(DB_FILENAME);
+        if (Files.isRegularFile(projectDatabase)) {
+            return projectDatabase;
+        }
+
+        String localAppData = System.getenv("LOCALAPPDATA");
+        Path dataDirectory = localAppData != null && !localAppData.isBlank()
+                ? Path.of(localAppData, "schoolFesPosSystem")
+                : Path.of(System.getProperty("user.home"), ".schoolFesPosSystem");
+        return dataDirectory.toAbsolutePath().resolve(DB_FILENAME);
+    }
+
+    public static Path getDataDirectory() {
+        Path parent = DB_PATH.getParent();
+        return parent != null ? parent : Path.of("").toAbsolutePath();
+    }
+
     public static Connection getConnection() throws SQLException {
-        Connection conn = DriverManager.getConnection(DB_URL);
+        try {
+            Files.createDirectories(DB_PATH.getParent());
+        } catch (IOException e) {
+            throw new SQLException("データベースの保存先を開けません: " + DB_PATH.getParent(), e);
+        }
+        Connection conn = DriverManager.getConnection("jdbc:sqlite:" + DB_PATH);
         try (Statement stmt = conn.createStatement()) {
             stmt.execute("PRAGMA busy_timeout = 5000;");
         }
@@ -394,7 +462,7 @@ public class DatabaseManager {
                 stmt.execute("DELETE FROM sync_queue");
 
                 // 1. config.csv
-                for (String[] row : readCsv(INIT_DIR + "/config.csv")) {
+                for (String[] row : readCsv("config.csv")) {
                     if (row.length >= 2) {
                         try (PreparedStatement ps = conn.prepareStatement(
                                 "INSERT INTO config(key, value) VALUES(?, ?)")) {
@@ -405,23 +473,20 @@ public class DatabaseManager {
                     }
                 }
 
-                // 2. staff.csv（存在しない場合もデフォルト係を入れて続行）
-                File staffFile = new File(INIT_DIR + "/staff.csv");
-                if (staffFile.exists()) {
-                    for (String[] row : readCsv(INIT_DIR + "/staff.csv")) {
-                        if (row.length >= 2) {
-                            try (PreparedStatement ps = conn.prepareStatement(
-                                    "INSERT INTO staff(staff_id, name) VALUES(?, ?)")) {
-                                ps.setString(1, row[0].trim());
-                                ps.setString(2, row[1].trim());
-                                ps.executeUpdate();
-                            }
+                // 2. staff.csv（省略可）
+                for (String[] row : readCsv("staff.csv")) {
+                    if (row.length >= 2) {
+                        try (PreparedStatement ps = conn.prepareStatement(
+                                "INSERT INTO staff(staff_id, name) VALUES(?, ?)")) {
+                            ps.setString(1, row[0].trim());
+                            ps.setString(2, row[1].trim());
+                            ps.executeUpdate();
                         }
                     }
                 }
 
                 // 3. menu.csv
-                for (String[] row : readCsv(INIT_DIR + "/menu.csv")) {
+                for (String[] row : readCsv("menu.csv")) {
                     if (row.length >= 3) {
                         int soldOut = (row.length >= 4) ? Integer.parseInt(row[3].trim()) : 0;
                         try (PreparedStatement ps = conn.prepareStatement(
@@ -436,7 +501,7 @@ public class DatabaseManager {
                 }
 
                 // 4. ingredients.csv
-                for (String[] row : readCsv(INIT_DIR + "/ingredients.csv")) {
+                for (String[] row : readCsv("ingredients.csv")) {
                     if (row.length >= 3) {
                         int threshold = (row.length >= 4) ? Integer.parseInt(row[3].trim()) : 5;
                         try (PreparedStatement ps = conn.prepareStatement(
@@ -450,8 +515,10 @@ public class DatabaseManager {
                     }
                 }
 
-                // 5. menu_ingredients.csv
-                for (String[] row : readCsv(INIT_DIR + "/menu_ingredients.csv")) {
+                // 5. 商品と材料の対応（既存の menu_ingredients.csv を優先）
+                String recipeFile = Files.exists(INIT_DIR.resolve("menu_ingredients.csv"))
+                        ? "menu_ingredients.csv" : "recipe.csv";
+                for (String[] row : readCsv(recipeFile)) {
                     if (row.length >= 3) {
                         try (PreparedStatement ps = conn.prepareStatement(
                                 "INSERT INTO menu_ingredients(item_id, ing_id, required_qty) VALUES(?, ?, ?)")) {
@@ -468,7 +535,7 @@ public class DatabaseManager {
                 for (int d : DENOMINATIONS)
                     initCash.put(d, 0);
 
-                for (String[] row : readCsv(INIT_DIR + "/cash_drawer.csv")) {
+                for (String[] row : readCsv("cash_drawer.csv")) {
                     if (row.length >= 2) {
                         int denom = Integer.parseInt(row[0].trim());
                         int count = Integer.parseInt(row[1].trim());
@@ -499,14 +566,13 @@ public class DatabaseManager {
         }
     }
 
-    private static List<String[]> readCsv(String filePath) throws Exception {
+    private static List<String[]> readCsv(String fileName) throws IOException {
         List<String[]> rows = new ArrayList<>();
-        File file = new File(filePath);
-        if (!file.exists())
+        Path file = INIT_DIR.resolve(fileName);
+        if (Files.notExists(file))
             return rows;
 
-        try (BufferedReader br = new BufferedReader(
-                new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
+        try (BufferedReader br = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
             String line;
             boolean isFirst = true;
             while ((line = br.readLine()) != null) {
@@ -956,7 +1022,18 @@ public class DatabaseManager {
             Map<Integer, Integer> cart,
             int totalAmount,
             String staffId) throws SQLException {
-        completeSale(cart, totalAmount, 0, 0, null, null, staffId, true);
+        completeSale(cart, totalAmount, 0, 0, null, null, staffId, true, null);
+    }
+
+    /**
+     * キャッシュレス決済用（Square等の外部取引IDを記録可能）
+     */
+    public static void completeCashlessSale(
+            Map<Integer, Integer> cart,
+            int totalAmount,
+            String staffId,
+            String externalTxId) throws SQLException {
+        completeSale(cart, totalAmount, 0, 0, null, null, staffId, true, externalTxId);
     }
 
     /**
@@ -971,6 +1048,19 @@ public class DatabaseManager {
             Map<Integer, Integer> returnMap,
             String staffId,
             boolean isCashless) throws SQLException {
+        completeSale(cart, totalAmount, receivedTotal, changeAmount, receivedCash, returnMap, staffId, isCashless, null);
+    }
+
+    public static void completeSale(
+            Map<Integer, Integer> cart,
+            int totalAmount,
+            int receivedTotal,
+            int changeAmount,
+            Map<Integer, Integer> receivedCash,
+            Map<Integer, Integer> returnMap,
+            String staffId,
+            boolean isCashless,
+            String externalTxId) throws SQLException {
 
         String now = nowString();
         String saleId = generateId("SL");
@@ -1001,7 +1091,8 @@ public class DatabaseManager {
                         cashTxRows.add(changeTx.gasRow);
                     }
                 } else {
-                    receivedTxId = "CASHLESS";
+                    String trimmedTx = externalTxId == null ? "" : externalTxId.trim();
+                    receivedTxId = trimmedTx.isEmpty() ? "CASHLESS" : "CASHLESS:" + trimmedTx;
                     changeTxId = "CASHLESS";
                 }
 
