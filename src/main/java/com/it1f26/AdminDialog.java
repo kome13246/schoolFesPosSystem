@@ -12,10 +12,12 @@ import javafx.geometry.Pos;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.ProgressIndicator;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TextField;
@@ -24,6 +26,9 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
+import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.VBox;
 
 public class AdminDialog {
@@ -44,11 +49,12 @@ public class AdminDialog {
         Tab soldOutTab = new Tab("2. 売り切れ管理", createSoldOutTabContent());
         Tab cashTab = new Tab("3. レジ現金・両替", createCashTabContent());
         Tab initTab = new Tab("4. データ初期化", createInitTabContent(onUpdated));
+        Tab cashlessTab = new Tab("5. キャッシュレス連携", createCashlessTabContent());
 
-        tabPane.getTabs().addAll(stockTab, soldOutTab, cashTab, initTab);
+        tabPane.getTabs().addAll(stockTab, soldOutTab, cashTab, initTab, cashlessTab);
 
         overlayManager.showModal(
-                "店舗管理（売切・在庫補充・両替・初期化）",
+                "店舗管理（売切・在庫補充・両替・初期化・キャッシュレス）",
                 tabPane,
                 "メイン画面に戻る", () -> {
                     if (onUpdated != null) {
@@ -483,6 +489,331 @@ public class AdminDialog {
 
         container.getChildren().addAll(warnBox, formGrid, execInitBtn, loadingBox, historyTitle, initHistoryList);
         return container;
+    }
+
+    /**
+     * タブ5：キャッシュレス連携（Square POS API ＋ Tailscale Serve ＋ iPhone Tap to Pay）
+     */
+    private ScrollPane createCashlessTabContent() {
+        CashlessBridgeServer bridge = CashlessBridgeServer.getInstance();
+        CashlessConfig cfg = CashlessConfig.load();
+
+        VBox container = new VBox(12);
+        container.setPadding(new Insets(16));
+
+        String cardStyle = "-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #DCE1E7; -fx-border-radius: 8;";
+
+        // --- 1. 稼働状態 ---
+        VBox statusCard = new VBox(8);
+        statusCard.setPadding(new Insets(12, 16, 12, 16));
+        statusCard.setStyle(cardStyle);
+
+        Label statusTitle = new Label("連携サーバーの状態");
+        statusTitle.setStyle("-fx-font-size: 15px; -fx-font-weight: bold;");
+
+        Label serverStatusLabel = new Label();
+        Label phoneStatusLabel = new Label();
+        Label configFileLabel = new Label("設定ファイル：" + CashlessConfig.getConfigFilePath());
+        configFileLabel.setStyle("-fx-font-size: 11px; -fx-text-fill: #64748B;");
+        configFileLabel.setWrapText(true);
+
+        Runnable refreshStatus = () -> {
+            if (bridge.isRunning()) {
+                serverStatusLabel.setText("● 連携サーバー稼働中（http://127.0.0.1:" + bridge.getConfig().bridgePort + "）");
+                serverStatusLabel.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #15803D;");
+            } else {
+                String reason = bridge.getLastStartupError();
+                serverStatusLabel.setText("● 連携サーバー停止中" + (reason == null || reason.isBlank() ? "" : "（理由：" + reason + "）"));
+                serverStatusLabel.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #DC2626;");
+            }
+            var devices = bridge.getConnectedDevices();
+            phoneStatusLabel.setWrapText(true);
+            if (!devices.isEmpty()) {
+                String names = String.join(", ", devices.stream().map(CashlessBridgeServer.ConnectedDevice::deviceName).toList());
+                phoneStatusLabel.setText("● iPhone 接続中（" + devices.size() + "台：" + names + "）");
+                phoneStatusLabel.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #15803D;");
+            } else {
+                phoneStatusLabel.setText("● iPhone 未接続（0台） （iPhone の Safari で下記③の連携URLを開いてください）");
+                phoneStatusLabel.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #B45309;");
+            }
+        };
+        refreshStatus.run();
+
+        Button refreshBtn = new Button("状態を更新");
+        refreshBtn.setStyle("-fx-font-size: 12px; -fx-font-weight: bold;");
+        refreshBtn.setOnAction(e -> refreshStatus.run());
+
+        Region statusSpacer = new Region();
+        HBox.setHgrow(statusSpacer, Priority.ALWAYS);
+        HBox statusHeader = new HBox(10, statusTitle, statusSpacer, refreshBtn);
+        statusHeader.setAlignment(Pos.CENTER_LEFT);
+
+        statusCard.getChildren().addAll(statusHeader, serverStatusLabel, phoneStatusLabel, configFileLabel);
+
+        // --- 2. 設定フォーム ---
+        GridPane form = new GridPane();
+        form.setHgap(12);
+        form.setVgap(10);
+        form.setPadding(new Insets(12, 16, 12, 16));
+        form.setStyle(cardStyle);
+        ColumnConstraints labelCol = new ColumnConstraints();
+        labelCol.setMinWidth(210);
+        ColumnConstraints fieldCol = new ColumnConstraints();
+        fieldCol.setHgrow(Priority.ALWAYS);
+        form.getColumnConstraints().addAll(labelCol, fieldCol);
+
+        Label formTitle = new Label("Square / Tailscale 設定");
+        formTitle.setStyle("-fx-font-size: 15px; -fx-font-weight: bold;");
+        form.add(formTitle, 0, 0, 2, 1);
+
+        TextField appIdField = new TextField(cfg.squareApplicationId);
+        appIdField.setPromptText("sq0idp-xxxxxxxxxxxxxxxxxxxxxx");
+        form.add(formLabel("Square Application ID"), 0, 1);
+        form.add(appIdField, 1, 1);
+
+        TextField urlField = new TextField(cfg.publicBaseUrl);
+        urlField.setPromptText("https://my-pc.tailxxxx.ts.net");
+        HBox.setHgrow(urlField, Priority.ALWAYS);
+        Button detectBtn = new Button("Tailscale URL 自動取得");
+        detectBtn.setStyle("-fx-font-size: 12px; -fx-font-weight: bold;");
+        ProgressIndicator detectSpinner = new ProgressIndicator();
+        detectSpinner.setPrefSize(20, 20);
+        detectSpinner.setVisible(false);
+        detectSpinner.setManaged(false);
+        HBox urlRow = new HBox(8, urlField, detectBtn, detectSpinner);
+        urlRow.setAlignment(Pos.CENTER_LEFT);
+        form.add(formLabel("Tailscale HTTPS URL"), 0, 2);
+        form.add(urlRow, 1, 2);
+
+        TextField portField = new TextField(String.valueOf(cfg.bridgePort));
+        portField.setPrefWidth(100);
+        portField.setMaxWidth(100);
+        portField.setTextFormatter(new TextFormatter<>(change ->
+                change.getControlNewText().matches("\\d{0,5}") ? change : null));
+        form.add(formLabel("待ち受けポート（既定 8765）"), 0, 3);
+        form.add(portField, 1, 3);
+
+        TextField tenderField = new TextField(cfg.tenderTypes);
+        tenderField.setPromptText("CREDIT_CARD（複数はカンマ区切り 例：CREDIT_CARD,PAYPAY）");
+        form.add(formLabel("対応決済種別"), 0, 4);
+        form.add(tenderField, 1, 4);
+
+        CheckBox skipReceiptCheck = new CheckBox("レシート選択画面をスキップ (skip_receipt)");
+        skipReceiptCheck.setSelected(cfg.skipReceipt);
+        CheckBox autoReturnCheck = new CheckBox("決済後に自動でSafariへ戻る (auto_return)");
+        autoReturnCheck.setSelected(cfg.autoReturn);
+        VBox optionBox = new VBox(6, skipReceiptCheck, autoReturnCheck);
+        form.add(formLabel("オプション"), 0, 5);
+        form.add(optionBox, 1, 5);
+
+        Button saveBtn = new Button("設定を保存して連携サーバーを再起動");
+        saveBtn.setStyle(
+                "-fx-background-color: #1E88E5; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 8 18; -fx-cursor: hand;");
+        form.add(saveBtn, 1, 6);
+
+        // --- 3. セットアップ補助 ---
+        VBox setupCard = new VBox(8);
+        setupCard.setPadding(new Insets(12, 16, 12, 16));
+        setupCard.setStyle(cardStyle);
+
+        Label setupTitle = new Label("セットアップ補助（コピーして使用）");
+        setupTitle.setStyle("-fx-font-size: 15px; -fx-font-weight: bold;");
+
+        TextField serveCmdField = readOnlyField();
+        TextField callbackField = readOnlyField();
+        TextField mobileUrlField = readOnlyField();
+
+        // 現在の保存済み設定を保持（トークン再発行時に参照）
+        CashlessConfig[] savedCfg = { cfg };
+
+        Runnable refreshSetupTexts = () -> {
+            CashlessConfig c = savedCfg[0];
+            serveCmdField.setText(c.getTailscaleServeCommand());
+            callbackField.setText(c.getCallbackUrl().isEmpty()
+                    ? "（Tailscale HTTPS URL を保存すると表示されます）"
+                    : c.getCallbackUrl());
+            mobileUrlField.setText(c.getMobileBridgeUrl());
+        };
+        refreshSetupTexts.run();
+
+        Button regenTokenBtn = new Button("トークン再発行");
+        regenTokenBtn.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #B91C1C;");
+        regenTokenBtn.setOnAction(e -> {
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+            confirm.setTitle("トークン再発行の確認");
+            confirm.setHeaderText("iPhone 連携用トークンを再発行しますか？");
+            confirm.setContentText("再発行すると、現在接続中の iPhone は新しい連携URLを開き直すまで接続できなくなります。");
+            Optional<ButtonType> res = confirm.showAndWait();
+            if (res.isEmpty() || res.get() != ButtonType.OK) {
+                return;
+            }
+            try {
+                CashlessConfig c = CashlessConfig.load();
+                c.bridgeToken = CashlessConfig.generateToken(16);
+                c.save();
+                bridge.reloadAndRestart();
+                savedCfg[0] = c;
+                refreshSetupTexts.run();
+                refreshStatus.run();
+                showInfo("トークン再発行完了", "新しい iPhone 連携URLを発行しました", "iPhone の Safari で③のURLを開き直してください。");
+            } catch (Exception ex) {
+                ex.printStackTrace();
+                showError("保存エラー", "トークンの保存に失敗しました", ex.getMessage());
+            }
+        });
+
+        setupCard.getChildren().addAll(
+                setupTitle,
+                setupRow("① PC側 Tailscale Serve コマンド（PCのターミナルで1回実行・設定は再起動後も保持）", serveCmdField),
+                setupRow("② Square Developer Console に登録する Web Callback URL", callbackField),
+                setupRow("③ iPhone Safari で開く連携URL（ホーム画面に追加推奨）", mobileUrlField, regenTokenBtn));
+
+        Label note = new Label("※Square Developer Console → Point of Sale API で iOS の Web Callback URL に②を登録してください。"
+                + "\n※Tailscale Serve は Tailnet 内（同じ Tailscale アカウントの端末）だけに公開されます。iPhone にも Tailscale を入れて接続してください。"
+                + "\n※Tailscale 管理画面で MagicDNS と HTTPS Certificates を有効にしておく必要があります。");
+        note.setWrapText(true);
+        note.setStyle("-fx-font-size: 12px; -fx-text-fill: #475569;");
+        setupCard.getChildren().add(note);
+
+        // --- イベント ---
+        detectBtn.setOnAction(e -> {
+            detectBtn.setDisable(true);
+            detectSpinner.setVisible(true);
+            detectSpinner.setManaged(true);
+            CompletableFuture.supplyAsync(CashlessConfig::detectTailscaleHttpsUrl)
+                    .whenComplete((url, ex) -> Platform.runLater(() -> {
+                        detectBtn.setDisable(false);
+                        detectSpinner.setVisible(false);
+                        detectSpinner.setManaged(false);
+                        if (ex == null && url != null && !url.isBlank()) {
+                            urlField.setText(url);
+                            showInfo("自動取得完了", "Tailscale HTTPS URL を取得しました", url
+                                    + "\n\n「設定を保存して連携サーバーを再起動」で保存してください。");
+                        } else {
+                            showError("自動取得失敗", "Tailscale の URL を取得できませんでした",
+                                    "Tailscale がインストール・ログイン済みで起動しているか確認してください。"
+                                            + "\n（tailscale status --json の Self.DNSName を参照しています）");
+                        }
+                    }));
+        });
+
+        saveBtn.setOnAction(e -> {
+            String appId = appIdField.getText() == null ? "" : appIdField.getText().trim();
+            String url = CashlessConfig.normalizeBaseUrl(urlField.getText());
+            String portText = portField.getText() == null ? "" : portField.getText().trim();
+            String tenders = tenderField.getText() == null ? "" : tenderField.getText().trim();
+
+            List<String> errors = new java.util.ArrayList<>();
+            if (!appId.isEmpty() && !appId.startsWith("sq0idp-") && !appId.startsWith("sandbox-sq0idb-")) {
+                errors.add("・Square Application ID は「sq0idp-」で始まる値を入力してください。");
+            }
+            if (!url.isEmpty() && !url.matches("https://[A-Za-z0-9.-]+(:\\d+)?")) {
+                errors.add("・Tailscale HTTPS URL は「https://ホスト名」の形式で入力してください（末尾のパスは不要です）。");
+            }
+            int port = -1;
+            try {
+                port = Integer.parseInt(portText);
+            } catch (NumberFormatException ex) {
+                // 下でエラー表示
+            }
+            if (port < 1024 || port > 65535) {
+                errors.add("・待ち受けポートは 1024〜65535 の数値を入力してください。");
+            }
+            if (!tenders.isEmpty() && !tenders.matches("[A-Za-z_]+(\\s*,\\s*[A-Za-z_]+)*")) {
+                errors.add("・対応決済種別は英大文字のカンマ区切りで入力してください（例：CREDIT_CARD）。");
+            }
+            if (!errors.isEmpty()) {
+                showError("入力エラー", "設定内容を確認してください", String.join("\n", errors));
+                return;
+            }
+
+            try {
+                CashlessConfig c = CashlessConfig.load();
+                c.squareApplicationId = appId;
+                c.publicBaseUrl = url;
+                c.bridgePort = port;
+                c.tenderTypes = tenders.isEmpty() ? "CREDIT_CARD" : tenders.toUpperCase().replaceAll("\\s+", "");
+                c.skipReceipt = skipReceiptCheck.isSelected();
+                c.autoReturn = autoReturnCheck.isSelected();
+                c.save();
+                bridge.reloadAndRestart();
+                savedCfg[0] = c;
+                tenderField.setText(c.tenderTypes);
+                urlField.setText(c.publicBaseUrl);
+                refreshSetupTexts.run();
+                refreshStatus.run();
+
+                if (bridge.isRunning()) {
+                    String warn = c.isSquareReady() ? ""
+                            : "\n\n※Square Application ID と Tailscale HTTPS URL の両方を設定すると iPhone から決済できます。";
+                    showInfo("保存完了", "設定を保存し、連携サーバーを再起動しました",
+                            "待ち受け：http://127.0.0.1:" + c.bridgePort
+                                    + "\nポートを変更した場合は①の Tailscale Serve コマンドを再実行してください。" + warn);
+                } else {
+                    showError("起動エラー", "設定は保存しましたが、連携サーバーを起動できませんでした",
+                            bridge.getLastStartupError() + "\n別のポート番号を指定してください。");
+                }
+            } catch (Exception ex) {
+                ex.printStackTrace();
+                showError("保存エラー", "設定の保存に失敗しました", ex.getMessage());
+            }
+        });
+
+        container.getChildren().addAll(statusCard, form, setupCard);
+
+        ScrollPane scroll = new ScrollPane(container);
+        scroll.setFitToWidth(true);
+        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        scroll.setStyle("-fx-background-color: transparent; -fx-background: #F4F6F9;");
+        return scroll;
+    }
+
+    private static Label formLabel(String text) {
+        Label l = new Label(text);
+        l.setStyle("-fx-font-size: 13px; -fx-font-weight: bold;");
+        return l;
+    }
+
+    private static TextField readOnlyField() {
+        TextField f = new TextField();
+        f.setEditable(false);
+        f.setStyle("-fx-font-family: 'Consolas', 'Menlo', monospace; -fx-font-size: 12px; -fx-background-color: #F8FAFC;");
+        HBox.setHgrow(f, Priority.ALWAYS);
+        return f;
+    }
+
+    private static VBox setupRow(String caption, TextField field, Button... extraButtons) {
+        Label cap = new Label(caption);
+        cap.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #334155;");
+        Button copyBtn = new Button("コピー");
+        copyBtn.setStyle("-fx-font-size: 12px;");
+        copyBtn.setOnAction(e -> {
+            ClipboardContent content = new ClipboardContent();
+            content.putString(field.getText());
+            Clipboard.getSystemClipboard().setContent(content);
+            copyBtn.setText("コピー済み");
+        });
+        field.textProperty().addListener((obs, o, n) -> copyBtn.setText("コピー"));
+        HBox row = new HBox(8, field, copyBtn);
+        row.getChildren().addAll(extraButtons);
+        row.setAlignment(Pos.CENTER_LEFT);
+        return new VBox(4, cap, row);
+    }
+
+    private static void showInfo(String title, String header, String content) {
+        Alert a = new Alert(Alert.AlertType.INFORMATION);
+        a.setTitle(title);
+        a.setHeaderText(header);
+        a.setContentText(content);
+        a.showAndWait();
+    }
+
+    private static void showError(String title, String header, String content) {
+        Alert a = new Alert(Alert.AlertType.ERROR);
+        a.setTitle(title);
+        a.setHeaderText(header);
+        a.setContentText(content);
+        a.showAndWait();
     }
 
     private int calcTotal(Map<Integer, Integer> drawer) {
