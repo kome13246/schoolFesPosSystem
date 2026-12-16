@@ -1022,7 +1022,18 @@ public class DatabaseManager {
             Map<Integer, Integer> cart,
             int totalAmount,
             String staffId) throws SQLException {
-        completeSale(cart, totalAmount, 0, 0, null, null, staffId, true);
+        completeSale(cart, totalAmount, 0, 0, null, null, staffId, true, null);
+    }
+
+    /**
+     * キャッシュレス決済用（Square等の外部取引IDを記録可能）
+     */
+    public static void completeCashlessSale(
+            Map<Integer, Integer> cart,
+            int totalAmount,
+            String staffId,
+            String externalTxId) throws SQLException {
+        completeSale(cart, totalAmount, 0, 0, null, null, staffId, true, externalTxId);
     }
 
     /**
@@ -1037,6 +1048,19 @@ public class DatabaseManager {
             Map<Integer, Integer> returnMap,
             String staffId,
             boolean isCashless) throws SQLException {
+        completeSale(cart, totalAmount, receivedTotal, changeAmount, receivedCash, returnMap, staffId, isCashless, null);
+    }
+
+    public static void completeSale(
+            Map<Integer, Integer> cart,
+            int totalAmount,
+            int receivedTotal,
+            int changeAmount,
+            Map<Integer, Integer> receivedCash,
+            Map<Integer, Integer> returnMap,
+            String staffId,
+            boolean isCashless,
+            String externalTxId) throws SQLException {
 
         String now = nowString();
         String saleId = generateId("SL");
@@ -1067,7 +1091,8 @@ public class DatabaseManager {
                         cashTxRows.add(changeTx.gasRow);
                     }
                 } else {
-                    receivedTxId = "CASHLESS";
+                    String trimmedTx = externalTxId == null ? "" : externalTxId.trim();
+                    receivedTxId = trimmedTx.isEmpty() ? "CASHLESS" : "CASHLESS:" + trimmedTx;
                     changeTxId = "CASHLESS";
                 }
 
