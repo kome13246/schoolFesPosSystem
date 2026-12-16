@@ -335,36 +335,52 @@ GasSyncManagerのappendRowAsyncを"expense_log"、補充ID、時刻情報、材�
 
 
 ## メソッド　recordShiftCheck
+シフト交代時の点検を保存するためのメソッド<br>
+引数として旧スタッフid,新スタッフid,計算合計レジ残額,実合計レジ残額,備考を引数として受け取る<br>
+点検IDと時刻文字列と差額を生成し、各情報をまとめたレコードをshift_check_logテーブルに挿入したのちGasSyncManagerのappendRowAsyncを"shift_check_log"と各情報をまとめたlistをまとめたlistを引数に呼び出す<br>
 
 
 ## メソッド　getMenuList
+メニュー情報をまとめたListを生成し返すメソッド<br>
 
 
 ## メソッド　checkMenuLowStock
+各材料の在庫が注意在庫量を下回っているかを返すメソッド<br>
+引数としてdbへの接続と材料idを受けとる<br>
 
 
 ## メソッド　getIngredientList
+材料情報をまとめたListを生成し返すメソッド<br>
 
 
 ## メソッド　markSoldOut
+受けとった引数の商品idを持つ商品を売切れ状態に設定するメソッド<br>
 
 
 ## メソッド　canselSoldOut
+受け取った引数の商品idを持つ商品の売切れ状態を解除するメソッド<br>
 
 
 ## メソッド　updateSoldOutStatus
+受け取った引数の商品idの売切れ状態を受け取った引数で上書きするメソッド<br>
 
 
-## メソッド　getMenuSalesCountMao
+## メソッド　getMenuSalesCountMap
+商品単位の総売り上げをまとめたMapを返すメソッド<br>
 
 
 ## メソッド　getMenuMaxServingsMap
+商品単位の現時点での提供可能食数とボトルネックになっている材料をまとめたMapを返すメソッド<br>
 
 
 ## メソッド　verifyAdminPassword
+入力されたパスワードが設定したものと合致しているかを返すメソッド<br>
 
 
 ## メソッド　executeSystemInitialization
+スプレッドシートから初期化を行い、初期化記録をログに残すメソッド<br>
 
 
 ## メソッド　getInitLogs
+初期化実行ログを直近３０個まとめて取得して返すメソッド<br>
+
