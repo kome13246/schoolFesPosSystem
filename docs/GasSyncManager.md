@@ -40,6 +40,9 @@ DatabaseManagerのIncrementSyncRetryをitem.queueIdを引数に呼び出しitem�
 gasにfetch_allでアクセスし、返り値のJSONをparseして、まとめたMAPsheetsとして受け取ったのちapplySyncedDataをsheetsを引数に呼び出す流れ<br>
 
 ## メソッド　sendSaleAsync
+金銭の入出、売上記録、売上明細を１メソッドでスプレッドシートの登録するためのメソッド<br>
+引数として登録したい各データを受け取る<br>
+gas側にセットされてるcomplete_saleをJSON化した各データをつけて叩く流れ<br>
 
 
 ## メソッド　sendExchangeAsync
