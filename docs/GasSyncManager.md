@@ -46,45 +46,68 @@ gas側にセットされてるcomplete_saleをJSON化した各データをつけ
 
 
 ## メソッド　sendExchangeAsync
+金銭の入出、両替記録を１メソッドでスプレッドシートの登録するためのメソッド<br>
+引数として登録したい各データを受け取る<br>
+gas側にセットされてるrecord_exchangeをJSON化した各データをつけて叩く流れ<br>
+
 
 
 ## メソッド　apeendRowAsync
+受け取った登録用のレコードを指定されたsheetに追加するためのメソッド。<br>
+情報をアクセス用にpayloadとしてまとめたのち、enqueueAndSendSyncをpaylpadを引数として呼び出す流れ<br>
 
 
 ## メソッド　updateSoldOutAsync
+受け取ったitemIdを持つ商品の売切れ状態の更新をスプレッドシートに適用させるためのメソッド<br>
+情報をアクセス用にpayloadとしてまとめたのち、enqueueAndSendSyncをpaylpadを引数として呼び出す流れ<br>
 
 
 ## メソッド　enqueueAndSendAsync
+同期待機列に呼び出し分を保存したのち、同期を試みるメソッド<br>
+DatabasemanagerのenqueueSyncPayloadを受け取ったpayloadを引数に呼び出したのち、SYNC_EXECUTORからflushQueueSyncを呼び出させる流れ<br>
 
 
 ## メソッド　toJsonRows
+受け取った記録ListをJSON形式にまとめた文字列型にするメソッド<br>
+受け取った各記録を引数にtoJsonRowを呼び出し、都度StringBuilderにappendする流れ<br>
 
 
 ## メソッド　toJsonRow
-
+受け取った記録をJSON形式にまとめた文字列として返すメソッド<br>
 
 ## メソッド　postJsonWithRetry
+リトライ付きでJSON POST送信を試みるメソッド<br>
+引数として接続用URL,登録するJSON,タイムアウト時間,最大再試行回数を受け取る<br>
+HttpRequestインスタンス:requestを受け取ったurl,timeout,JSONから構築し、それを送って帰ってきた返答をresponseに格納。responseの値が問題なければresponse.bodyを返し、問題があれば再試行に写る<br>
 
 
 ## メソッド　escapeJson
+文字列型を受け取り、バックスラッシュがJSONに誤解されないようエスケープ文字として変換してから返すメソッド<br>
 
 
 ## メソッド　parseFetchResponse
+受け取ったJSON文字列をタイトルとレコード一覧を格納したMapとして返すメソッド<br>
 
 
 ## メソッド　skipWhitespace
+～後で書きます～<br>
 
 
 ## メソッド　readJsonString
+JSON文字列を普通の文字列に編集して返すメソッド
 
 
 ## メソッド　readJsonValueAsString
+JSON形式の文字列から値を取得して返すメソッド
 
 
 ## メソッド　resetLogsOnGas
+スプレッドシート上のログをリセットしたのちinit_logに記録するメソッド
 
 
 ## メソッド　flushQueueAsync
+非同期処理のためにflushQueueSyncをCompletableFutureのsuppulyAsyncから呼び出すメソッド
 
 
 ## メソッド　fetchAllFromGasAsync
+非同期処理のためにfetchAllFromGasをCompletableFutureのsuppulyAsyncから呼び出すメソッド
